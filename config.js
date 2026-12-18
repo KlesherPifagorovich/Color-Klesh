@@ -71,8 +71,6 @@ const CARDS = {
 };
 
 // ================= СЕТЕВОЙ СЛОЙ (MQTT) =================
-const brokerUrl = 'wss://broker.hivemq.com';
-let brokerIdx = 0;
 let client = null;
 let roomTopic = '';
 let isHost = false;
@@ -104,40 +102,27 @@ function sendNet(payload) {
 function connectBroker(code, asHost) {
   isHost = asHost;
   myTeam = asHost ? 1 : 2;
-  roomTopic = 'colorclash1v1/v3/room/' + code;
+  roomTopic = 'colorclash1v1/room/' + code;
 
   if (typeof mqtt === 'undefined') {
-    document.getElementById('connError').innerText = 'Не загрузилась библиотека MQTT.';
+    document.getElementById('connError').innerText = 'Библиотека связи ещё загружается, нажми ещё раз через пару секунд.';
+    document.getElementById('createBtn').disabled = false;
+    document.getElementById('joinBtn').disabled = false;
     return;
   }
 
-  const url = BROKERS[brokerIdx];
-  let connectedFlag = false;
-  client = mqtt.connect(url, { connectTimeout: 4000, reconnectPeriod: 0 });
-
-  const fallbackTimer = setTimeout(() => {
-    if (!connectedFlag) {
-      client.end(true);
-      if (brokerIdx + 1 < BROKERS.length) {
-        brokerIdx++;
-        document.getElementById('connError').innerText = 'Пробую резервный сервер...';
-        connectBroker(code, asHost);
-      } else {
-        document.getElementById('connError').innerText = 'Серверы недоступны. Проверь интернет или VPN.';
-        document.getElementById('createBtn').disabled = false;
-        document.getElementById('joinBtn').disabled = false;
-      }
-    }
-  }, 4500);
+  const brokerUrl = 'wss://' + 'broker.' + 'hivemq.com' + ':8884/mqtt';
+  client = mqtt.connect(brokerUrl);
 
   client.on('connect', () => {
-    connectedFlag = true;
-    clearTimeout(fallbackTimer);
     document.getElementById('connError').innerText = '';
-    client.subscribe(roomTopic, () => {
+    client.subscribe(roomTopic, (err) => {
+      if (err) {
+        document.getElementById('connError').innerText = 'Ошибка подписки на комнату';
+        return;
+      }
       if (isHost) {
-        document.getElementById('hostStatus').innerText = 'Сервер подключён! Ожидание друга...';
-        document.getElementById('hostStatus').style.color = '#2ed573';
+        document.getElementById('hostStatus').innerText = 'Ожидание подключения друга...';
       } else {
         sendNet({ type: 'JOIN_HELLO' });
       }
@@ -163,7 +148,6 @@ function connectBroker(code, asHost) {
     } else if (data.type === 'START_MATCH' && !isHost) {
       startMatch();
     } else if (data.type === 'PLAY_CARD' && isHost) {
-      // Гость играет снизу, хост зеркалит координаты
       handlePlayCard(2, data.cardId, W - data.x, H - data.y);
     } else if (data.type === 'STATE' && !isHost) {
       applyClientState(data.state);
@@ -175,6 +159,10 @@ function connectBroker(code, asHost) {
       initDraft();
       showScreen('draftScreen');
     }
+  });
+
+  client.on('error', () => {
+    document.getElementById('connError').innerText = 'Ошибка соединения с брокером. Проверь интернет.';
   });
 }
 
