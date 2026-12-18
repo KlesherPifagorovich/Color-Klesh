@@ -6,47 +6,81 @@
 <script src="https://unpkg.com"></script>
 <style>
   * { box-sizing: border-box; user-select: none; font-family: 'Segoe UI', Tahoma, sans-serif; }
-  body { margin: 0; background: #161822; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
-  h1 { margin: 10px 0; font-size: 26px; letter-spacing: 1px; text-transform: uppercase; background: linear-gradient(90deg, #ff4757, #3742fa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-  .screen { display: none; flex-direction: column; align-items: center; width: 100%; max-width: 540px; padding: 15px; }
+  body { margin: 0; background: #14161f; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 8px; }
+  h1 {
+    margin: 4px 0 8px 0;
+    font-size: 24px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    background: linear-gradient(90deg, #ff4757, #3742fa);
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .screen { display: none; flex-direction: column; align-items: center; width: 100%; max-width: 560px; }
   .screen.active { display: flex; }
-  .panel { background: #222534; border-radius: 12px; padding: 20px; width: 100%; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
-  button { background: #3742fa; color: white; border: none; padding: 12px 20px; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.15s; margin: 5px; }
+  .panel { background: #202332; border-radius: 12px; padding: 18px; width: 100%; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+  button { background: #3742fa; color: white; border: none; padding: 10px 18px; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer; transition: 0.15s; margin: 4px; }
   button:hover { background: #5352ed; transform: translateY(-1px); }
   button:disabled { background: #4b4e63; cursor: not-allowed; transform: none; }
   button.red { background: #ff4757; }
   button.red:hover { background: #ff6b81; }
-  input { padding: 12px; font-size: 18px; border-radius: 8px; border: 2px solid #3c4057; background: #161822; color: #fff; text-align: center; width: 160px; text-transform: uppercase; font-weight: bold; }
-  .code-box { font-size: 32px; font-weight: 900; letter-spacing: 4px; color: #2ed573; background: #161822; padding: 10px 20px; border-radius: 8px; margin: 15px 0; border: 2px dashed #2ed573; }
-  
-  /* Deck Builder */
-  .card-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 15px 0; width: 100%; }
-  .draft-card { background: #2f3346; border: 2px solid #3f445e; border-radius: 8px; padding: 8px 5px; cursor: pointer; display: flex; flex-direction: column; align-items: center; transition: 0.15s; position: relative; }
-  .draft-card.selected { border-color: #2ed573; background: #233b34; transform: scale(1.03); }
-  .draft-card .cost { position: absolute; top: 4px; left: 6px; background: #a55eea; color: #fff; font-weight: bold; font-size: 12px; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
-  .draft-card .icon { font-size: 26px; margin-top: 8px; }
-  .draft-card .name { font-size: 12px; font-weight: bold; margin-top: 4px; text-align: center; }
-  .draft-card .desc { font-size: 10px; color: #a4b0be; margin-top: 3px; line-height: 1.1; }
+  input { padding: 10px; font-size: 17px; border-radius: 8px; border: 2px solid #3c4057; background: #14161f; color: #fff; text-align: center; width: 150px; text-transform: uppercase; font-weight: bold; }
+  .code-box { font-size: 30px; font-weight: 900; letter-spacing: 4px; color: #2ed573; background: #14161f; padding: 8px 18px; border-radius: 8px; margin: 12px 0; border: 2px dashed #2ed573; }
 
-  /* Arena */
-  .top-bar { display: flex; justify-content: space-between; align-items: center; width: 360px; margin-bottom: 8px; font-weight: bold; font-size: 16px; }
-  .score-bar { width: 360px; height: 14px; background: #ff4757; border-radius: 7px; overflow: hidden; display: flex; margin-bottom: 8px; border: 2px solid #fff; }
-  .score-blue { height: 100%; background: #3742fa; transition: width 0.2s; width: 50%; }
-  canvas { background: #2f3542; border-radius: 8px; border: 3px solid #57606f; cursor: crosshair; box-shadow: 0 10px 30px rgba(0,0,0,0.6); }
-  
-  /* Hand & Elixir */
-  .hud { width: 360px; margin-top: 10px; background: #222534; padding: 10px; border-radius: 10px; }
-  .elixir-wrap { width: 100%; height: 18px; background: #161822; border-radius: 9px; overflow: hidden; position: relative; margin-bottom: 10px; border: 1px solid #a55eea; }
+  /* Сборка колоды */
+  .card-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; width: 100%; }
+  .draft-card { background: #2c3044; border: 2px solid #3f445e; border-radius: 8px; padding: 8px 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; transition: 0.15s; position: relative; }
+  .draft-card.selected { border-color: #2ed573; background: #223b33; transform: scale(1.03); }
+  .draft-card .cost { position: absolute; top: 4px; left: 5px; background: #a55eea; color: #fff; font-weight: bold; font-size: 11px; width: 19px; height: 19px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+  .draft-card .size-tag { position: absolute; top: 4px; right: 5px; background: #14161f; color: #a4b0be; font-size: 10px; padding: 1px 4px; border-radius: 4px; }
+  .draft-card .icon { font-size: 24px; margin-top: 10px; }
+  .draft-card .name { font-size: 12px; font-weight: bold; margin-top: 4px; text-align: center; }
+  .draft-card .desc { font-size: 10px; color: #a4b0be; margin-top: 3px; line-height: 1.15; }
+
+  /* Боевой интерфейс */
+  .top-bar { display: flex; justify-content: space-between; align-items: center; width: 360px; margin-bottom: 5px; font-weight: bold; font-size: 15px; }
+  .timer-box { background: #202332; padding: 3px 10px; border-radius: 6px; border: 1px solid #3c4057; }
+  .timer-box.overtime { color: #ffa502; border-color: #ffa502; box-shadow: 0 0 10px rgba(255,165,2,0.3); }
+  .score-bar { width: 360px; height: 12px; background: #ff4757; border-radius: 6px; overflow: hidden; display: flex; margin-bottom: 6px; border: 2px solid #fff; }
+  .score-blue { height: 100%; background: #3742fa; transition: width 0.15s; width: 50%; }
+  .arena-wrap { position: relative; width: 360px; height: 720px; }
+  canvas { background: #2f3542; border-radius: 6px; border: 2px solid #57606f; cursor: crosshair; display: block; box-shadow: 0 8px 25px rgba(0,0,0,0.6); }
+
+  /* Эмодзи */
+  .emote-bar { position: absolute; top: 8px; right: -46px; display: flex; flex-direction: column; gap: 6px; background: #202332; padding: 6px; border-radius: 8px; border: 1px solid #3c4057; }
+  .emote-btn { background: #2c3044; border: none; border-radius: 6px; font-size: 18px; width: 32px; height: 32px; padding: 0; margin: 0; cursor: pointer; }
+  .emote-btn:hover { background: #3f445e; transform: scale(1.1); }
+  .emote-popup { position: absolute; left: 50%; transform: translateX(-50%); background: rgba(20, 22, 31, 0.92); border: 2px solid #ffa502; border-radius: 14px; padding: 6px 14px; font-size: 26px; pointer-events: none; z-index: 20; animation: popFade 2.2s forwards; }
+  @keyframes popFade {
+    0% { opacity: 0; transform: translate(-50%, 10px) scale(0.7); }
+    15% { opacity: 1; transform: translate(-50%, 0) scale(1.05); }
+    80% { opacity: 1; transform: translate(-50%, -6px) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -14px) scale(0.9); }
+  }
+
+  /* Нижняя панель (Эликсир + Рука + Следующая карта сбоку) */
+  .hud { width: 430px; margin-top: 8px; background: #202332; padding: 8px 10px; border-radius: 10px; border: 1px solid #32364a; }
+  .elixir-wrap { width: 100%; height: 16px; background: #14161f; border-radius: 8px; overflow: hidden; position: relative; margin-bottom: 8px; border: 1px solid #a55eea; }
   .elixir-fill { height: 100%; background: linear-gradient(90deg, #8854d0, #a55eea); width: 50%; transition: width 0.05s linear; }
-  .elixir-text { position: absolute; width: 100%; text-align: center; top: 0; font-size: 12px; font-weight: bold; line-height: 18px; text-shadow: 1px 1px 2px #000; }
-  .hand { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-  .hand-card { background: #2f3346; border: 2px solid #4b516e; border-radius: 8px; padding: 6px 2px; text-align: center; cursor: pointer; position: relative; transition: 0.1s; }
-  .hand-card.active { border-color: #ffa502; transform: translateY(-6px); background: #3d382e; }
+  .elixir-fill.x2 { background: linear-gradient(90deg, #ff9f43, #ee5253); }
+  .elixir-text { position: absolute; width: 100%; text-align: center; top: 0; font-size: 11px; font-weight: bold; line-height: 16px; text-shadow: 1px 1px 2px #000; }
+
+  .deck-row { display: flex; align-items: stretch; gap: 8px; }
+  .hand { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .hand-card { background: #2c3044; border: 2px solid #4b516e; border-radius: 8px; padding: 5px 2px; text-align: center; cursor: pointer; position: relative; transition: 0.1s; }
+  .hand-card.active { border-color: #ffa502; transform: translateY(-5px); background: #3d382e; }
   .hand-card.disabled { opacity: 0.45; cursor: not-allowed; }
   .hand-card .cost { position: absolute; top: 2px; left: 4px; background: #a55eea; font-size: 11px; font-weight: bold; padding: 1px 5px; border-radius: 10px; }
-  .hand-card .icon { font-size: 22px; margin-top: 6px; }
+  .hand-card .hotkey { position: absolute; top: 2px; right: 4px; background: #14161f; color: #a4b0be; font-size: 10px; padding: 1px 4px; border-radius: 4px; }
+  .hand-card .icon { font-size: 20px; margin-top: 8px; }
   .hand-card .name { font-size: 10px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .next-box { font-size: 11px; color: #a4b0be; margin-top: 6px; text-align: right; }
+
+  .next-panel { width: 66px; background: #181a26; border: 1px solid #3c4057; border-radius: 8px; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .next-label { font-size: 9px; color: #a4b0be; text-transform: uppercase; margin-bottom: 2px; }
+  .next-icon { font-size: 18px; }
+  .next-name { font-size: 9px; font-weight: bold; color: #dfe4ea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 58px; }
+  .next-cost { font-size: 10px; color: #a55eea; font-weight: bold; }
 </style>
 </head>
 <body>
@@ -56,14 +90,14 @@
 <!-- ЭКРАН 1: ЛОББИ -->
 <div id="lobbyScreen" class="screen active">
   <div class="panel">
-    <p style="color:#a4b0be; margin-top:0;">Равные условия • Без прокачки • Все карты открыты</p>
+    <p style="color:#a4b0be; margin-top:0; font-size:14px;">24×48 • Равные условия • Без прокачки • Все карты открыты</p>
     <button id="createBtn" onclick="createRoom()">Создать комнату (Синий)</button>
     <div id="hostInfo" style="display:none;">
-      <p style="margin-bottom:5px;">Отправь этот код другу:</p>
+      <p style="margin-bottom:4px; font-size:14px;">Отправь этот код другу:</p>
       <div class="code-box" id="roomCodeDisplay">...</div>
-      <p id="hostStatus" style="color:#ffa502; font-size:14px;">Подключение к серверу...</p>
+      <p id="hostStatus" style="color:#ffa502; font-size:13px;">Подключение к серверу...</p>
     </div>
-    <hr style="border-color:#32364a; margin:20px 0;">
+    <hr style="border-color:#32364a; margin:16px 0;">
     <div>
       <input type="text" id="joinCodeInput" placeholder="КОД" maxlength="6">
       <button class="red" id="joinBtn" onclick="joinRoom()">Войти (Красный)</button>
@@ -75,11 +109,11 @@
 <!-- ЭКРАН 2: СБОРКА КОЛОДЫ -->
 <div id="draftScreen" class="screen">
   <div class="panel">
-    <h3 style="margin:0 0 5px 0;">Собери колоду (выбери 6 карт)</h3>
-    <p id="draftCounter" style="margin:0; color:#2ed573; font-weight:bold;">Выбрано: 0 / 6</p>
+    <h3 style="margin:0 0 4px 0;">Собери колоду (выбери 6 карт)</h3>
+    <p id="draftCounter" style="margin:0; color:#2ed573; font-weight:bold; font-size:14px;">Выбрано: 0 / 6</p>
     <div class="card-grid" id="allCardsGrid"></div>
     <button id="readyBtn" disabled onclick="confirmDeck()">Готов к бою!</button>
-    <p id="readyStatus" style="color:#ffa502; font-size:13px; margin-top:8px;"></p>
+    <p id="readyStatus" style="color:#ffa502; font-size:13px; margin-top:6px;"></p>
   </div>
 </div>
 
@@ -87,674 +121,49 @@
 <div id="gameScreen" class="screen">
   <div class="top-bar">
     <span id="bluePctText" style="color:#5352ed;">Синие: 50%</span>
-    <span id="timerText" style="background:#222534; padding:3px 10px; border-radius:6px;">02:00</span>
+    <span id="timerText" class="timer-box">03:00</span>
     <span id="redPctText" style="color:#ff4757;">Красные: 50%</span>
   </div>
   <div class="score-bar"><div class="score-blue" id="scoreFill"></div></div>
-  <canvas id="arena" width="360" height="540"></canvas>
+
+  <div class="arena-wrap" id="arenaWrap">
+    <canvas id="arena" width="360" height="720"></canvas>
+    <div class="emote-bar">
+      <button class="emote-btn" onclick="sendEmote('👍')">👍</button>
+      <button class="emote-btn" onclick="sendEmote('😂')">😂</button>
+      <button class="emote-btn" onclick="sendEmote('😱')">😱</button>
+      <button class="emote-btn" onclick="sendEmote('😭')">😭</button>
+      <button class="emote-btn" onclick="sendEmote('🔥')">🔥</button>
+      <button class="emote-btn" onclick="sendEmote('GG')">GG</button>
+    </div>
+  </div>
+
   <div class="hud">
     <div class="elixir-wrap">
       <div class="elixir-fill" id="elixirFill"></div>
       <div class="elixir-text" id="elixirText">Эликсир: 5 / 10</div>
     </div>
-    <div class="hand" id="handContainer"></div>
-    <div class="next-box" id="nextCardText">Следующая: -</div>
+    <div class="deck-row">
+      <div class="hand" id="handContainer"></div>
+      <div class="next-panel">
+        <span class="next-label">Далее</span>
+        <span class="next-icon" id="nextCardIcon">-</span>
+        <span class="next-name" id="nextCardName">-</span>
+        <span class="next-cost" id="nextCardCost"></span>
+      </div>
+    </div>
   </div>
 </div>
 
 <!-- ЭКРАН 4: ИТОГИ -->
 <div id="endScreen" class="screen">
   <div class="panel">
-    <h2 id="winnerTitle" style="font-size:28px; margin-top:0;">Победа!</h2>
-    <p id="finalScoreText" style="font-size:18px;"></p>
+    <h2 id="winnerTitle" style="font-size:26px; margin-top:0;">Победа!</h2>
+    <p id="finalScoreText" style="font-size:17px;"></p>
     <button onclick="backToDraft()">Собрать новую колоду (Реванш)</button>
   </div>
 </div>
 
-<script>
-// ================= БАЗА КАРТ =================
-const CARDS = {
-  cart: {
-    id: 'cart', name: 'Тележка', cost: 2, icon: '🛒', type: 'unit',
-    desc: 'Быстро едет и красит широкую полосу',
-    hp: 140, dmg: 15, speed: 115, range: 22, atkSpeed: 1.0, paintRadius: 1, count: 1, flying: false
-  },
-  minions: {
-    id: 'minions', name: 'Армия миньонов', cost: 3, icon: '👾', type: 'unit',
-    desc: 'Толпа из 6 быстрых мелких бойцов',
-    hp: 55, dmg: 16, speed: 80, range: 20, atkSpeed: 1.1, paintRadius: 0, count: 6, flying: false
-  },
-  wrap: {
-    id: 'wrap', name: 'Обёртка', cost: 3, icon: '🌯', type: 'unit',
-    desc: 'Бьёт по площади (сплэш) и хорошо красит',
-    hp: 260, dmg: 42, speed: 55, range: 26, atkSpeed: 0.85, paintRadius: 1, splash: 48, count: 1, flying: false
-  },
-  monomet: {
-    id: 'monomet', name: 'Мономёт', cost: 3, icon: '🔫', type: 'building',
-    desc: 'Турель: стреляет шарами краски на среднюю дистанцию',
-    hp: 300, dmg: 26, speed: 0, range: 145, atkSpeed: 1.3, paintRadius: 1, lifeTime: 25
-  },
-  cupid: {
-    id: 'cupid', name: 'Купидон', cost: 3, icon: '💘', type: 'unit',
-    desc: 'Летающий стрелок, бьёт с воздуха и красит под собой',
-    hp: 150, dmg: 34, speed: 65, range: 120, atkSpeed: 1.0, paintRadius: 1, count: 1, flying: true
-  },
-  saw: {
-    id: 'saw', name: 'Пила', cost: 2, icon: '🪚', type: 'spell_line',
-    desc: 'Летит вперёд по прямой, режет врагов и чертит линию',
-    dmg: 85, speed: 240, radius: 22
-  },
-  pyro: {
-    id: 'pyro', name: 'Пиромеханика', cost: 4, icon: '🔥', type: 'building',
-    desc: 'Огненная башня: жжёт всё вокруг себя по кругу',
-    hp: 380, dmg: 22, speed: 0, range: 85, atkSpeed: 2.0, aoeRing: true, paintRadius: 2, lifeTime: 22
-  },
-  rockets: {
-    id: 'rockets', name: 'Три ракеты', cost: 4, icon: '🚀', type: 'spell_rockets',
-    desc: 'Залп из 3 ракет в область: взрывы + много краски',
-    dmg: 75, radius: 42
-  }
-};
-
-// ================= СЕТЕВОЙ СЛОЙ (MQTT С АВТО-ПЕРЕКЛЮЧЕНИЕМ СЕРВЕРОВ) =================
-const BROKERS = [
-  'wss://broker.emqx.io:8084/mqtt',
-  'wss://hivemq.com'
-];
-let brokerIdx = 0;
-let client = null;
-let roomTopic = '';
-let isHost = false;
-let myTeam = 1;
-let myClientId = 'p_' + Math.random().toString(36).substr(2, 9);
-let myDeck = [];
-let myReady = false;
-let oppReady = false;
-
-function showScreen(id) {
-  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-  document.getElementById(id).classList.add('active');
-}
-
-function generateCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let res = '';
-  for(let i=0; i<4; i++) res += chars[Math.floor(Math.random() * chars.length)];
-  return res;
-}
-
-function sendNet(payload) {
-  if(client && client.connected) {
-    payload.sender = myClientId;
-    client.publish(roomTopic, JSON.stringify(payload));
-  }
-}
-
-function connectBroker(code, asHost) {
-  isHost = asHost;
-  myTeam = asHost ? 1 : 2;
-  roomTopic = 'colorclash1v1/v2/room/' + code;
-
-  if(typeof mqtt === 'undefined') {
-    document.getElementById('connError').innerText = 'Не загрузилась библиотека связи (unpkg заблокирован провайдером).';
-    return;
-  }
-
-  const url = BROKERS[brokerIdx];
-  let connectedFlag = false;
-  client = mqtt.connect(url, { connectTimeout: 4000, reconnectPeriod: 0 });
-
-  const fallbackTimer = setTimeout(() => {
-    if(!connectedFlag) {
-      client.end(true);
-      if(brokerIdx + 1 < BROKERS.length) {
-        brokerIdx++;
-        document.getElementById('connError').innerText = 'Основной сервер не ответил, пробую резервный...';
-        connectBroker(code, asHost);
-      } else {
-        document.getElementById('connError').innerText = 'Провайдер блокирует публичные серверы. Включи VPN или напиши в чат — сделаем прямое подключение без серверов!';
-        document.getElementById('createBtn').disabled = false;
-        document.getElementById('joinBtn').disabled = false;
-      }
-    }
-  }, 4500);
-
-  client.on('connect', () => {
-    connectedFlag = true;
-    clearTimeout(fallbackTimer);
-    document.getElementById('connError').innerText = '';
-    client.subscribe(roomTopic, (err) => {
-      if(err) {
-        document.getElementById('connError').innerText = 'Ошибка подписки на комнату';
-        return;
-      }
-      if(isHost) {
-        document.getElementById('hostStatus').innerText = 'Сервер подключён! Ожидание друга...';
-        document.getElementById('hostStatus').style.color = '#2ed573';
-      } else {
-        sendNet({ type: 'JOIN_HELLO' });
-      }
-    });
-  });
-
-  client.on('message', (topic, message) => {
-    if(topic !== roomTopic) return;
-    let data;
-    try { data = JSON.parse(message.toString()); } catch(e) { return; }
-    if(data.sender === myClientId) return;
-
-    if(data.type === 'JOIN_HELLO' && isHost) {
-      sendNet({ type: 'HOST_WELCOME' });
-      initDraft();
-      showScreen('draftScreen');
-    } else if(data.type === 'HOST_WELCOME' && !isHost) {
-      initDraft();
-      showScreen('draftScreen');
-    } else if(data.type === 'READY') {
-      oppReady = true;
-      checkBothReady();
-    } else if(data.type === 'START_MATCH' && !isHost) {
-      startMatch();
-    } else if(data.type === 'PLAY_CARD' && isHost) {
-      handlePlayCard(2, data.cardId, W - data.x, H - data.y);
-    } else if(data.type === 'STATE' && !isHost) {
-      applyClientState(data.state);
-    } else if(data.type === 'GAME_OVER' && !isHost) {
-      showGameOver(data.bluePct, data.redPct);
-    } else if(data.type === 'REMATCH') {
-      initDraft();
-      showScreen('draftScreen');
-    }
-  });
-}
-
-function createRoom() {
-  const code = generateCode();
-  document.getElementById('createBtn').disabled = true;
-  document.getElementById('hostInfo').style.display = 'block';
-  document.getElementById('roomCodeDisplay').innerText = code;
-  connectBroker(code, true);
-}
-
-function joinRoom() {
-  const code = document.getElementById('joinCodeInput').value.trim().toUpperCase();
-  if(code.length < 4) return;
-  document.getElementById('joinBtn').disabled = true;
-  document.getElementById('connError').innerText = 'Подключение...';
-  connectBroker(code, false);
-}
-
-// ================= ДРАФТ КОЛОДЫ =================
-function initDraft() {
-  myDeck = [];
-  myReady = false;
-  oppReady = false;
-  document.getElementById('readyBtn').disabled = true;
-  document.getElementById('readyStatus').innerText = '';
-  document.getElementById('draftCounter').innerText = 'Выбрано: 0 / 6';
-
-  const grid = document.getElementById('allCardsGrid');
-  grid.innerHTML = '';
-  Object.values(CARDS).forEach(card => {
-    const el = document.createElement('div');
-    el.className = 'draft-card';
-    el.innerHTML = `
-      <div class="cost">${card.cost}</div>
-      <div class="icon">${card.icon}</div>
-      <div class="name">${card.name}</div>
-      <div class="desc">${card.desc}</div>
-    `;
-    el.onclick = () => {
-      if(myReady) return;
-      const idx = myDeck.indexOf(card.id);
-      if(idx > -1) {
-        myDeck.splice(idx, 1);
-        el.classList.remove('selected');
-      } else if(myDeck.length < 6) {
-        myDeck.push(card.id);
-        el.classList.add('selected');
-      }
-      document.getElementById('draftCounter').innerText = `Выбрано: ${myDeck.length} / 6`;
-      document.getElementById('readyBtn').disabled = myDeck.length !== 6;
-    };
-    grid.appendChild(el);
-  });
-}
-
-function confirmDeck() {
-  if(myDeck.length !== 6) return;
-  myReady = true;
-  document.getElementById('readyBtn').disabled = true;
-  document.getElementById('readyStatus').innerText = 'Ждём, пока друг соберёт колоду...';
-  sendNet({ type: 'READY' });
-  checkBothReady();
-}
-
-function checkBothReady() {
-  if(myReady && oppReady && isHost) {
-    sendNet({ type: 'START_MATCH' });
-    startMatch();
-  }
-}
-
-function backToDraft() {
-  sendNet({ type: 'REMATCH' });
-  initDraft();
-  showScreen('draftScreen');
-}
-
-// ================= ИГРОВАЯ ЛОГИКА И АРЕНА =================
-const canvas = document.getElementById('arena');
-const ctx = canvas.getContext('2d');
-const W = 360, H = 540;
-const COLS = 18, ROWS = 27;
-const CELL = 20;
-
-let grid = [];
-let entities = [];
-let projectiles = [];
-let effects = [];
-let elixir = 5;
-let hand = [];
-let drawQueue = [];
-let selectedSlot = 0;
-let gameTime = 120;
-let gameRunning = false;
-let lastFrame = 0;
-let netTimer = 0;
-
-function startMatch() {
-  showScreen('gameScreen');
-  grid = Array.from({length: ROWS}, (_, r) => 
-    Array.from({length: COLS}, () => r >= ROWS / 2 ? 1 : 2)
-  );
-  entities = [];
-  projectiles = [];
-  effects = [];
-  elixir = 5;
-  gameTime = 120;
-  selectedSlot = 0;
-
-  let shuffled = [...myDeck].sort(() => Math.random() - 0.5);
-  hand = shuffled.slice(0, 4);
-  drawQueue = shuffled.slice(4);
-  renderHand();
-
-  gameRunning = true;
-  lastFrame = performance.now();
-  requestAnimationFrame(gameLoop);
-}
-
-function renderHand() {
-  const container = document.getElementById('handContainer');
-  container.innerHTML = '';
-  hand.forEach((cid, idx) => {
-    const c = CARDS[cid];
-    const div = document.createElement('div');
-    div.className = 'hand-card' + (idx === selectedSlot ? ' active' : '') + (elixir < c.cost ? ' disabled' : '');
-    div.innerHTML = `
-      <div class="cost">${c.cost}</div>
-      <div class="icon">${c.icon}</div>
-      <div class="name">${c.name}</div>
-    `;
-    div.onclick = () => { selectedSlot = idx; renderHand(); };
-    container.appendChild(div);
-  });
-  const nextC = CARDS[drawQueue[0]];
-  document.getElementById('nextCardText').innerText = `Следующая: ${nextC.icon} ${nextC.name} (${nextC.cost})`;
-}
-
-canvas.addEventListener('mousedown', (e) => {
-  if(!gameRunning) return;
-  const rect = canvas.getBoundingClientRect();
-  const clickX = e.clientX - rect.left;
-  const clickY = e.clientY - rect.top;
-
-  const cardId = hand[selectedSlot];
-  const card = CARDS[cardId];
-  if(!card || elixir < card.cost) return;
-
-  if((card.type === 'unit' || card.type === 'building') && clickY < H * 0.48) {
-    return;
-  }
-
-  elixir -= card.cost;
-  drawQueue.push(cardId);
-  hand[selectedSlot] = drawQueue.shift();
-  renderHand();
-
-  if(isHost) {
-    handlePlayCard(1, cardId, clickX, clickY);
-  } else {
-    sendNet({ type: 'PLAY_CARD', cardId, x: clickX, y: clickY });
-  }
-});
-
-function paintArea(x, y, radiusCells, team) {
-  const c = Math.floor(x / CELL);
-  const r = Math.floor(y / CELL);
-  for(let dr = -radiusCells; dr <= radiusCells; dr++) {
-    for(let dc = -radiusCells; dc <= radiusCells; dc++) {
-      if(dr*dr + dc*dc <= radiusCells*radiusCells + 0.5) {
-        const nr = r + dr, nc = c + dc;
-        if(nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
-          grid[nr][nc] = team;
-        }
-      }
-    }
-  }
-}
-
-function handlePlayCard(team, cardId, x, y) {
-  const c = CARDS[cardId];
-  if(c.type === 'unit') {
-    const count = c.count || 1;
-    for(let i = 0; i < count; i++) {
-      const ox = count > 1 ? (Math.random() - 0.5) * 45 : 0;
-      const oy = count > 1 ? (Math.random() - 0.5) * 35 : 0;
-      entities.push({
-        id: Math.random(), team, cardId, x: Math.max(15, Math.min(W-15, x + ox)), y: Math.max(15, Math.min(H-15, y + oy)),
-        hp: c.hp, maxHp: c.hp, atkCd: 0
-      });
-    }
-  } else if(c.type === 'building') {
-    entities.push({
-      id: Math.random(), team, cardId, x, y,
-      hp: c.hp, maxHp: c.hp, atkCd: 0, life: c.lifeTime
-    });
-  } else if(c.type === 'spell_line') {
-    const startY = team === 1 ? H - 20 : 20;
-    const dirY = team === 1 ? -1 : 1;
-    projectiles.push({
-      type: 'saw', team, x, y: startY, vx: 0, vy: dirY * c.speed,
-      dmg: c.dmg, radius: c.radius, hitIds: []
-    });
-  } else if(c.type === 'spell_rockets') {
-    const offsets = [[0, -22], [-24, 18], [24, 18]];
-    offsets.forEach((off, idx) => {
-      projectiles.push({
-        type: 'rocket', team, tx: x + off[0], ty: y + off[1],
-        delay: idx * 0.25, dmg: c.dmg, radius: c.radius
-      });
-    });
-  }
-}
-
-function updateHost(dt) {
-  gameTime -= dt;
-  if(gameTime <= 0) {
-    gameTime = 0;
-    gameRunning = false;
-    const { bluePct, redPct } = calcScore();
-    sendNet({ type: 'GAME_OVER', bluePct, redPct });
-    showGameOver(bluePct, redPct);
-    return;
-  }
-
-  for(let i = entities.length - 1; i >= 0; i--) {
-    const e = entities[i];
-    const spec = CARDS[e.cardId];
-    if(e.atkCd > 0) e.atkCd -= dt;
-
-    if(spec.type === 'building') {
-      e.life -= dt;
-      e.hp -= (spec.hp / spec.lifeTime) * dt;
-      paintArea(e.x, e.y, spec.paintRadius, e.team);
-      if(e.hp <= 0) { entities.splice(i, 1); continue; }
-
-      if(spec.aoeRing) {
-        if(e.atkCd <= 0) {
-          e.atkCd = 1 / spec.atkSpeed;
-          effects.push({ type: 'ring', x: e.x, y: e.y, r: spec.range, team: e.team, ttl: 0.25 });
-          entities.forEach(target => {
-            if(target.team !== e.team && Math.hypot(target.x - e.x, target.y - e.y) <= spec.range) {
-              target.hp -= spec.dmg;
-            }
-          });
-        }
-      } else {
-        let target = findNearestEnemy(e, spec.range);
-        if(target && e.atkCd <= 0) {
-          e.atkCd = 1 / spec.atkSpeed;
-          projectiles.push({
-            type: 'bullet', team: e.team, x: e.x, y: e.y, targetId: target.id,
-            speed: 280, dmg: spec.dmg
-          });
-        }
-      }
-    } else if(spec.type === 'unit') {
-      if(e.hp <= 0) { entities.splice(i, 1); continue; }
-      paintArea(e.x, e.y, spec.paintRadius, e.team);
-
-      let target = findNearestEnemy(e, 140);
-      if(target) {
-        const dist = Math.hypot(target.x - e.x, target.y - e.y);
-        if(dist <= spec.range) {
-          if(e.atkCd <= 0) {
-            e.atkCd = 1 / spec.atkSpeed;
-            if(spec.range > 50) {
-              projectiles.push({
-                type: 'bullet', team: e.team, x: e.x, y: e.y, targetId: target.id,
-                speed: 260, dmg: spec.dmg
-              });
-            } else {
-              if(spec.splash) {
-                effects.push({ type: 'ring', x: target.x, y: target.y, r: spec.splash, team: e.team, ttl: 0.2 });
-                paintArea(target.x, target.y, 1, e.team);
-                entities.forEach(other => {
-                  if(other.team !== e.team && Math.hypot(other.x - target.x, other.y - target.y) <= spec.splash) {
-                    other.hp -= spec.dmg;
-                  }
-                });
-              } else {
-                target.hp -= spec.dmg;
-              }
-            }
-          }
-        } else {
-          const angle = Math.atan2(target.y - e.y, target.x - e.x);
-          e.x += Math.cos(angle) * spec.speed * dt;
-          e.y += Math.sin(angle) * spec.speed * dt;
-        }
-      } else {
-        const dirY = e.team === 1 ? -1 : 1;
-        e.y += dirY * spec.speed * dt;
-        if(e.y < 20) { e.y = 20; e.x += (e.x < W/2 ? 40 : -40) * dt; }
-        if(e.y > H - 20) { e.y = H - 20; e.x += (e.x < W/2 ? 40 : -40) * dt; }
-      }
-    }
-  }
-
-  for(let i = projectiles.length - 1; i >= 0; i--) {
-    const p = projectiles[i];
-    if(p.type === 'saw') {
-      p.y += p.vy * dt;
-      paintArea(p.x, p.y, 1, p.team);
-      entities.forEach(e => {
-        if(e.team !== p.team && !p.hitIds.includes(e.id) && Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + 12) {
-          e.hp -= p.dmg;
-          p.hitIds.push(e.id);
-        }
-      });
-      if(p.y < -20 || p.y > H + 20) projectiles.splice(i, 1);
-    } else if(p.type === 'rocket') {
-      p.delay -= dt;
-      if(p.delay <= 0) {
-        paintArea(p.tx, p.ty, 2, p.team);
-        effects.push({ type: 'ring', x: p.tx, y: p.ty, r: p.radius, team: p.team, ttl: 0.35 });
-        entities.forEach(e => {
-          if(e.team !== p.team && Math.hypot(e.x - p.tx, e.y - p.ty) <= p.radius) {
-            e.hp -= p.dmg;
-          }
-        });
-        projectiles.splice(i, 1);
-      }
-    } else if(p.type === 'bullet') {
-      const target = entities.find(e => e.id === p.targetId);
-      if(!target) { projectiles.splice(i, 1); continue; }
-      const dist = Math.hypot(target.x - p.x, target.y - p.y);
-      if(dist < 10) {
-        target.hp -= p.dmg;
-        paintArea(target.x, target.y, 0, p.team);
-        projectiles.splice(i, 1);
-      } else {
-        const ang = Math.atan2(target.y - p.y, target.x - p.x);
-        p.x += Math.cos(ang) * p.speed * dt;
-        p.y += Math.sin(ang) * p.speed * dt;
-      }
-    }
-  }
-}
-
-function findNearestEnemy(me, maxRange) {
-  let best = null, bestDist = maxRange;
-  for(const other of entities) {
-    if(other.team === me.team) continue;
-    const d = Math.hypot(other.x - me.x, other.y - me.y);
-    if(d < bestDist) { bestDist = d; best = other; }
-  }
-  return best;
-}
-
-function calcScore() {
-  let blue = 0, total = ROWS * COLS;
-  for(let r=0; r<ROWS; r++) for(let c=0; c<COLS; c++) if(grid[r][c] === 1) blue++;
-  const bluePct = Math.round((blue / total) * 100);
-  return { bluePct, redPct: 100 - bluePct };
-}
-
-function applyClientState(st) {
-  grid = st.grid.slice().reverse().map(row => row.slice().reverse());
-  entities = st.entities.map(e => ({ ...e, x: W - e.x, y: H - e.y }));
-  projectiles = st.projectiles.map(p => ({
-    ...p,
-    x: p.x !== undefined ? W - p.x : undefined,
-    y: p.y !== undefined ? H - p.y : undefined,
-    tx: p.tx !== undefined ? W - p.tx : undefined,
-    ty: p.ty !== undefined ? H - p.ty : undefined
-  }));
-  gameTime = st.gameTime;
-}
-
-function gameLoop(now) {
-  if(!gameRunning) return;
-  const dt = Math.min(0.05, (now - lastFrame) / 1000);
-  lastFrame = now;
-
-  if(elixir < 10) {
-    elixir = Math.min(10, elixir + dt * 0.75);
-    document.getElementById('elixirFill').style.width = (elixir * 10) + '%';
-    document.getElementById('elixirText').innerText = `Эликсир: ${Math.floor(elixir)} / 10`;
-    const cardsDom = document.querySelectorAll('.hand-card');
-    hand.forEach((cid, i) => {
-      if(cardsDom[i]) cardsDom[i].classList.toggle('disabled', elixir < CARDS[cid].cost);
-    });
-  }
-
-  if(isHost) {
-    updateHost(dt);
-    netTimer += dt;
-    if(netTimer >= 0.06) {
-      netTimer = 0;
-      sendNet({ type: 'STATE', state: { grid, entities, projectiles, gameTime } });
-    }
-  }
-
-  renderArena(dt);
-  requestAnimationFrame(gameLoop);
-}
-
-function renderArena(dt) {
-  ctx.clearRect(0, 0, W, H);
-
-  for(let r = 0; r < ROWS; r++) {
-    for(let c = 0; c < COLS; c++) {
-      ctx.fillStyle = grid[r][c] === 1 ? '#293578' : '#782632';
-      ctx.fillRect(c * CELL, r * CELL, CELL - 0.5, CELL - 0.5);
-    }
-  }
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-  ctx.setLineDash([6, 6]);
-  ctx.beginPath(); ctx.moveTo(0, H * 0.48); ctx.lineTo(W, H * 0.48); ctx.stroke();
-  ctx.setLineDash([]);
-
-  for(let i = effects.length - 1; i >= 0; i--) {
-    const ef = effects[i];
-    ef.ttl -= dt;
-    ctx.beginPath();
-    ctx.arc(ef.x, ef.y, ef.r, 0, Math.PI * 2);
-    ctx.fillStyle = ef.team === 1 ? 'rgba(55, 66, 250, 0.35)' : 'rgba(255, 71, 87, 0.35)';
-    ctx.fill();
-    if(ef.ttl <= 0) effects.splice(i, 1);
-  }
-
-  entities.forEach(e => {
-    const spec = CARDS[e.cardId];
-    const isBlue = e.team === 1;
-    ctx.beginPath();
-    ctx.arc(e.x, e.y, spec.type === 'building' ? 18 : (spec.count > 1 ? 10 : 15), 0, Math.PI * 2);
-    ctx.fillStyle = isBlue ? '#3742fa' : '#ff4757';
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#fff';
-    ctx.stroke();
-
-    ctx.font = spec.count > 1 ? '13px sans-serif' : '18px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(spec.icon, e.x, e.y);
-
-    const hpW = 24;
-    ctx.fillStyle = '#000';
-    ctx.fillRect(e.x - hpW/2, e.y - 22, hpW, 4);
-    ctx.fillStyle = '#2ed573';
-    ctx.fillRect(e.x - hpW/2, e.y - 22, hpW * Math.max(0, e.hp / e.maxHp), 4);
-  });
-
-  projectiles.forEach(p => {
-    if(p.type === 'saw') {
-      ctx.font = '24px sans-serif';
-      ctx.fillText('🪚', p.x, p.y);
-    } else if(p.type === 'rocket') {
-      ctx.beginPath();
-      ctx.arc(p.tx, p.ty, p.radius * 0.6, 0, Math.PI * 2);
-      ctx.strokeStyle = '#ffa502';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillText('🚀', p.tx, p.ty - p.delay * 120);
-    } else if(p.type === 'bullet') {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = p.team === 1 ? '#70a1ff' : '#ff6b81';
-      ctx.fill();
-    }
-  });
-
-  const { bluePct, redPct } = calcScore();
-  document.getElementById('bluePctText').innerText = `Синие: ${bluePct}%`;
-  document.getElementById('redPctText').innerText = `Красные: ${redPct}%`;
-  document.getElementById('scoreFill').style.width = bluePct + '%';
-
-  const mins = Math.floor(gameTime / 60);
-  const secs = Math.floor(gameTime % 60).toString().padStart(2, '0');
-  document.getElementById('timerText').innerText = `${mins}:${secs}`;
-}
-
-function showGameOver(bluePct, redPct) {
-  gameRunning = false;
-  showScreen('endScreen');
-  const title = document.getElementById('winnerTitle');
-  if(bluePct === redPct) {
-    title.innerText = 'Ничья!';
-  } else {
-    const blueWon = bluePct > redPct;
-    const iWon = (myTeam === 1 && blueWon) || (myTeam === 2 && !blueWon);
-    title.innerText = iWon ? '🎉 Ты победил!' : '💀 Победил друг!';
-    title.style.color = iWon ? '#2ed573' : '#ff4757';
-  }
-  document.getElementById('finalScoreText').innerText = `Синие: ${bluePct}% — Красные: ${redPct}%`;
-}
-</script>
+<script src="game.js"></script>
 </body>
 </html>
