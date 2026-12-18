@@ -6,21 +6,18 @@ let mouseX = -100;
 let mouseY = -100;
 let mouseOnCanvas = false;
 
-// Запуск матча
 function startMatch() {
   showScreen('gameScreen');
-  // Нижняя половина (строки 24..47) — Синий (1), верхняя (0..23) — Красный (2)
   grid = Array.from({ length: ROWS }, (_, r) =>
     Array.from({ length: COLS }, () => (r >= ROWS / 2 ? 1 : 2))
   );
   entities = [];
   projectiles = [];
   waves = [];
-  spawnQueue = [];
   effects = [];
 
   elixir = 5;
-  gameTime = 180; // 3 минуты
+  gameTime = 180;
   isOvertime = false;
   selectedSlot = 0;
 
@@ -34,7 +31,6 @@ function startMatch() {
   requestAnimationFrame(gameLoop);
 }
 
-// Отрисовка карт в руке и следующей карты сбоку
 function renderHand() {
   const container = document.getElementById('handContainer');
   container.innerHTML = '';
@@ -66,7 +62,6 @@ function renderHand() {
   }
 }
 
-// Горячие клавиши 1-4 и Esc
 window.addEventListener('keydown', (e) => {
   if (!gameRunning) return;
   if (e.key >= '1' && e.key <= '4') {
@@ -78,7 +73,6 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// Отслеживание курсора для предпросмотра площадки
 canvas.addEventListener('mousemove', (e) => {
   const rect = canvas.getBoundingClientRect();
   mouseX = e.clientX - rect.left;
@@ -96,7 +90,6 @@ canvas.addEventListener('contextmenu', (e) => {
   renderHand();
 });
 
-// Высадка карты кликом по арене
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || !gameRunning || selectedSlot < 0) return;
   const rect = canvas.getBoundingClientRect();
@@ -107,7 +100,6 @@ canvas.addEventListener('mousedown', (e) => {
   const card = CARDS[cardId];
   if (!card || elixir < card.cost) return;
 
-  // Игрок всегда видит свою территорию снизу (myTeam=1 у Хоста, myTeam=2 у Гостя после зеркалирования)
   if (!canPlaceCard(myTeam, cardId, clickX, clickY)) return;
 
   elixir -= card.cost;
@@ -122,7 +114,6 @@ canvas.addEventListener('mousedown', (e) => {
   }
 });
 
-// Приём состояния от Хоста (для Гостя, с переворотом поля, чтобы играть снизу вверх)
 function applyClientState(st) {
   grid = st.grid.slice().reverse().map((row) => row.slice().reverse());
   entities = st.entities.map((e) => ({
@@ -142,16 +133,16 @@ function applyClientState(st) {
   isOvertime = st.isOvertime;
 }
 
-// Главный цикл кадров
 function gameLoop(now) {
   if (!gameRunning) return;
-  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  const rawDt = (now - lastFrame) / 1000;
+  const dt = Math.min(0.05, rawDt);
   lastFrame = now;
 
-  // Реген эликсира (в овертайме x2 скорость)
+  // Реген эликсира считается по реальному времени (rawDt), чтобы пролаги не воровали эликсир
   const regenRate = isOvertime ? 1.5 : 0.75;
   if (elixir < 10) {
-    elixir = Math.min(10, elixir + dt * regenRate);
+    elixir = Math.min(10, elixir + rawDt * regenRate);
   }
   const fillEl = document.getElementById('elixirFill');
   fillEl.style.width = elixir * 10 + '%';
@@ -180,7 +171,49 @@ function gameLoop(now) {
   requestAnimationFrame(gameLoop);
 }
 
-// Отрисовка всей арены
+// Отрисовка циркулярной пилы
+function drawCircularSaw(p) {
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(performance.now() / 45);
+
+  const teeth = 12;
+  const outerR = p.radius;
+  const innerR = p.radius * 0.72;
+  ctx.beginPath();
+  for (let i = 0; i < teeth * 2; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = (i * Math.PI) / teeth;
+    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#dfe4ea';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#2f3542';
+  ctx.stroke();
+
+  // Центральный диск цвета команды
+  ctx.beginPath();
+  ctx.arc(0, 0, p.radius * 0.42, 0, Math.PI * 2);
+  ctx.fillStyle = p.team === 1 ? '#3742fa' : '#ff4757';
+  ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.stroke();
+  ctx.restore();
+
+  // Полоска HP пилы
+  if (p.hp !== undefined && p.maxHp) {
+    const barW = 28;
+    const barY = p.y - p.radius - 8;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(p.x - barW / 2, barY, barW, 4);
+    ctx.fillStyle = '#ffa502';
+    ctx.fillRect(p.x - barW / 2, barY, barW * clamp(p.hp / p.maxHp, 0, 1), 4);
+  }
+}
+
 function renderArena(dt) {
   ctx.clearRect(0, 0, W, H);
 
@@ -198,14 +231,20 @@ function renderArena(dt) {
     const valid = canPlaceCard(myTeam, card.id, mouseX, mouseY) && elixir >= card.cost;
 
     if (card.footprint > 0) {
-      const { c0, r0 } = getFootprintBounds(mouseX, mouseY, card.footprint);
+      const { c0, r0, r1 } = getFootprintBounds(mouseX, mouseY, card.footprint);
       ctx.fillStyle = valid ? 'rgba(46, 213, 115, 0.35)' : 'rgba(255, 71, 87, 0.4)';
       ctx.strokeStyle = valid ? '#2ed573' : '#ff4757';
       ctx.lineWidth = 2;
       ctx.fillRect(c0 * CELL, r0 * CELL, card.footprint * CELL, card.footprint * CELL);
       ctx.strokeRect(c0 * CELL, r0 * CELL, card.footprint * CELL, card.footprint * CELL);
+
+      // Для Трёх ракет подсвечиваем 2 выпирающие по бокам клетки снизу площадки
+      if (card.id === 'rockets') {
+        ctx.fillStyle = valid ? 'rgba(255, 165, 2, 0.45)' : 'rgba(255, 71, 87, 0.25)';
+        if (c0 - 1 >= 0) ctx.fillRect((c0 - 1) * CELL, r1 * CELL, CELL, CELL);
+        if (c0 + 5 < COLS) ctx.fillRect((c0 + 5) * CELL, r1 * CELL, CELL, CELL);
+      }
     } else if (card.radiusCells) {
-      // Круглый предпросмотр для Обёртки (5.5 клеток)
       ctx.beginPath();
       ctx.arc(mouseX, mouseY, card.radiusCells * CELL, 0, Math.PI * 2);
       ctx.fillStyle = valid ? 'rgba(46, 213, 115, 0.22)' : 'rgba(255, 71, 87, 0.25)';
@@ -216,7 +255,7 @@ function renderArena(dt) {
     }
   }
 
-  // 3. Визуальные эффекты (щит Обёртки, взрывы)
+  // 3. Визуальные эффекты
   for (let i = effects.length - 1; i >= 0; i--) {
     const ef = effects[i];
     ef.ttl -= dt;
@@ -234,7 +273,7 @@ function renderArena(dt) {
     if (ef.ttl <= 0) effects.splice(i, 1);
   }
 
-  // 4. Наземные здания и юниты (сначала земля, потом воздух)
+  // 4. Юниты и строения (земля снизу, воздух сверху)
   const sortedEntities = [...entities].sort((a, b) => (a.flying === b.flying ? 0 : a.flying ? 1 : -1));
 
   sortedEntities.forEach((e) => {
@@ -242,15 +281,14 @@ function renderArena(dt) {
     const isBlue = e.team === 1;
     const baseColor = isBlue ? '#3742fa' : '#ff4757';
 
-    // Если юнит летающий — рисуем тень на арене (куда бьют наземные/куда падает тень)
+    // Тень под летающим драконом
     if (e.flying) {
       ctx.beginPath();
-      ctx.ellipse(e.x, e.y + 18, e.radius * 0.9, e.radius * 0.5, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+      ctx.ellipse(e.x, e.y + 22, e.radius * 1.1, e.radius * 0.55, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
       ctx.fill();
     }
 
-    // Отрисовка формы объекта
     if (e.isBuilding && !e.pushable) {
       // Неподвижное здание 4x4 (Мономёт)
       const b = getFootprintBounds(e.x, e.y, e.footprint);
@@ -260,19 +298,8 @@ function renderArena(dt) {
       ctx.fillRect(b.c0 * CELL + 2, b.r0 * CELL + 2, e.footprint * CELL - 4, e.footprint * CELL - 4);
       ctx.strokeRect(b.c0 * CELL + 2, b.r0 * CELL + 2, e.footprint * CELL - 4, e.footprint * CELL - 4);
     } else if (spec.id === 'pyro') {
-      // Пиромеханика: крупный визуальный корпус 7x6 клеток
-      ctx.save();
-      ctx.translate(e.x, e.y);
-      ctx.fillStyle = isBlue ? 'rgba(55, 66, 250, 0.75)' : 'rgba(255, 71, 87, 0.75)';
-      ctx.strokeStyle = '#ffa502';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, spec.visualW / 2, spec.visualH / 2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      // Пиромеханика без ауры — только крупная модель дракона
     } else {
-      // Круглые юниты и вращающаяся Тележка
       ctx.beginPath();
       ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
       ctx.fillStyle = baseColor;
@@ -281,14 +308,16 @@ function renderArena(dt) {
       ctx.strokeStyle = '#fff';
       ctx.stroke();
 
-      // Указатель направления вращения у Тележки
+      // Две противоположные пушки у Тележки
       if (spec.type === 'building_cart') {
-        ctx.beginPath();
-        ctx.moveTo(e.x, e.y);
-        ctx.lineTo(e.x + Math.cos(e.angle) * (e.radius + 6), e.y + Math.sin(e.angle) * (e.radius + 6));
-        ctx.strokeStyle = '#ffa502';
-        ctx.lineWidth = 3;
-        ctx.stroke();
+        [e.angle, e.angle + Math.PI].forEach((gunAng) => {
+          ctx.beginPath();
+          ctx.moveTo(e.x + Math.cos(gunAng) * (e.radius * 0.5), e.y + Math.sin(gunAng) * (e.radius * 0.5));
+          ctx.lineTo(e.x + Math.cos(gunAng) * (e.radius + 7), e.y + Math.sin(gunAng) * (e.radius + 7));
+          ctx.strokeStyle = '#ffa502';
+          ctx.lineWidth = 3.5;
+          ctx.stroke();
+        });
       }
     }
 
@@ -301,15 +330,20 @@ function renderArena(dt) {
       ctx.stroke();
     }
 
-    // Иконка
-    ctx.font = spec.id === 'minions' ? '11px sans-serif' : spec.id === 'pyro' ? '34px sans-serif' : '18px sans-serif';
+    // Иконка (у Пиромеханики увеличена до 56px)
+    ctx.font =
+      spec.id === 'minions'
+        ? '11px sans-serif'
+        : spec.id === 'pyro'
+          ? '56px sans-serif'
+          : '18px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(spec.icon, e.x, e.y);
 
-    // Полоска HP и полоска Щита
-    const barW = Math.max(18, e.radius * 1.6);
-    const barY = e.y - e.radius - 8;
+    // Полоска HP и Щита
+    const barW = spec.id === 'pyro' ? 46 : Math.max(18, e.radius * 1.6);
+    const barY = e.y - (spec.id === 'pyro' ? 32 : e.radius + 8);
     ctx.fillStyle = '#000';
     ctx.fillRect(e.x - barW / 2, barY, barW, 4);
     ctx.fillStyle = '#2ed573';
@@ -321,17 +355,10 @@ function renderArena(dt) {
     }
   });
 
-  // 5. Снаряды (Пила, Ракеты, Шипы, Стрелы, Параболическое ядро Мономёта)
+  // 5. Снаряды
   projectiles.forEach((p) => {
     if (p.type === 'saw') {
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(performance.now() / 60);
-      ctx.font = '26px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('🪚', 0, 0);
-      ctx.restore();
+      drawCircularSaw(p);
     } else if (p.type === 'rocket') {
       ctx.font = '20px sans-serif';
       ctx.textAlign = 'center';
@@ -350,12 +377,11 @@ function renderArena(dt) {
     } else if (p.type === 'mortar_shell') {
       const hOffset = (p.height || 0) * 45;
       const scale = 1 + (p.height || 0) * 0.8;
-      // Тень ядра на земле
       ctx.beginPath();
       ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0,0,0,0.4)';
       ctx.fill();
-      // Само ядро в воздухе
+
       ctx.beginPath();
       ctx.arc(p.x, p.y - hOffset, 6 * scale, 0, Math.PI * 2);
       ctx.fillStyle = p.team === 1 ? '#5352ed' : '#ff4757';
@@ -366,7 +392,7 @@ function renderArena(dt) {
     }
   });
 
-  // 6. Обновление счёта (целыми процентами) и таймера
+  // 6. Счёт и таймер
   const { blueExact } = calcExactScore();
   const bluePct = Math.round(blueExact);
   const redPct = 100 - bluePct;
