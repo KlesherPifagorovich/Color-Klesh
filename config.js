@@ -71,11 +71,7 @@ const CARDS = {
 };
 
 // ================= СЕТЕВОЙ СЛОЙ (MQTT) =================
-const BROKERS = [
-  'wss://broker.emqx.io:8084/mqtt',
-  'wss://hivemq.com:8884/mqtt',
-  'wss://test.mosquitto.org:8081'
-];
+const brokerUrl = 'wss://broker.hivemq.com';
 let brokerIdx = 0;
 let client = null;
 let roomTopic = '';
