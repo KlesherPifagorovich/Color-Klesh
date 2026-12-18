@@ -5,7 +5,6 @@ const CELL = 15; // 15px на клетку -> 360 x 720 px
 const W = COLS * CELL;
 const H = ROWS * CELL;
 
-// Базовая прочность Тележки = 3000 HP (от неё считаются пропорции остальных карт)
 const BASE_CART_HP = 3000;
 const BASE_MINION_HP = 450;
 
@@ -14,58 +13,59 @@ const CARDS = {
   cart: {
     id: 'cart', name: 'Тележка', cost: 2, icon: '🛒', type: 'building_cart',
     footprint: 3, // 3x3 клетки
-    desc: 'Едет вперёд на 30% арены, крутится и стреляет шипами (пробивают щит)',
-    hp: BASE_CART_HP, dmg: 95, atkSpeed: 1.5, rotSpeed: Math.PI, // 180 град/сек
+    desc: 'Катится на 50% поля, крутится с 2 пушками и стреляет каждые 22.5°',
+    hp: BASE_CART_HP, dmg: 95, rotSpeed: Math.PI, // 180 град/сек
     shootStep: Math.PI / 8 // 22.5 градуса
   },
   minions: {
     id: 'minions', name: 'Армия миньонов', cost: 3, icon: '👾', type: 'unit_swarm',
-    footprint: 3, // нужно 3x3 клетки для высадки
-    desc: '3 волны по 5 миньонов (всего 15), бьют 2 раза/сек',
-    hp: BASE_MINION_HP, dmg: Math.round(BASE_MINION_HP * 0.225), // 0.225 от хп
+    footprint: 3, // 3x3 клетки
+    desc: '15 миньонов сразу строем в 3 волны, идут на врагов и красят пол',
+    hp: BASE_MINION_HP, dmg: Math.round(BASE_MINION_HP * 0.225),
     speed: 4.5 * CELL, range: 1.3 * CELL, atkSpeed: 2.0, radius: 0.45 * CELL, flying: false
   },
   wrap: {
     id: 'wrap', name: 'Обёртка', cost: 3, icon: '🌯', type: 'spell_shield',
-    footprint: 0, // не требует места
+    footprint: 0,
     desc: 'Щит (прочность как у Тележки) в радиусе 5.5 клеток, обновляется',
     shieldHp: BASE_CART_HP, radiusCells: 5.5
   },
   monomet: {
     id: 'monomet', name: 'Мономёт', cost: 3, icon: '🔫', type: 'building_mortar',
     footprint: 4, // 4x4 клетки
-    desc: 'Стреляет навесом на 20 клеток вперёд, пускает волну краски до 6 клеток',
-    hp: Math.round(BASE_CART_HP * 1.55), dmg: 420, rangeCells: 20, atkSpeed: 0.35, lifeTime: 35
+    desc: 'Стреляет навесом на 20 клеток, x4 урон по воздуху и волна краски',
+    hp: Math.round(BASE_CART_HP * 1.55), dmg: 420, airMult: 4,
+    rangeCells: 20, atkSpeed: 0.35, lifeTime: 35
   },
   cupid: {
     id: 'cupid', name: 'Купидон', cost: 3, icon: '💘', type: 'unit',
     footprint: 3, // 3x3 клетки
-    desc: 'Летающий: самонаводящиеся стрелы, x1.5 урона по воздуху, 5 кл/с',
-    hp: Math.round(BASE_CART_HP * 1.1), // +10% от тележки
-    dmg: Math.round(BASE_CART_HP * 1.1 * 0.21), // чуть больше 1/5 своего хп
+    desc: 'Наземный стрелок: самонаводящиеся стрелы, x1.5 урона по воздуху',
+    hp: Math.round(BASE_CART_HP * 1.1),
+    dmg: Math.round(BASE_CART_HP * 1.1 * 0.21),
     airMult: 1.5, speed: 5 * CELL, range: 8 * CELL, atkSpeed: 1.0,
-    firstShotDelay: 1.0, radius: 0.7 * CELL, flying: true
+    firstShotDelay: 1.0, radius: 0.7 * CELL, flying: false
   },
   saw: {
-    id: 'saw', name: 'Пила', cost: 3, icon: '🪚', type: 'spell_saw',
-    footprint: 3, // нужно 3x3 клетки
-    desc: 'Рикошетит от стен и врагов, тратит 50 HP за клетку пока не сломается',
-    hp: Math.round(BASE_CART_HP * 1.2), // ~3600 HP
-    paintCost: 50, speed: 9 * CELL, radius: 1.1 * CELL
+    id: 'saw', name: 'Пила', cost: 3, icon: '⚙️', type: 'spell_saw',
+    footprint: 3, // 3x3 клетки
+    desc: 'Быстрая циркулярная пила: летит в центр вражеского тыла и рикошетит',
+    hp: Math.round(BASE_CART_HP * 1.2), // 3600 HP
+    paintCost: 50, speed: 27 * CELL, radius: 1.1 * CELL
   },
   pyro: {
     id: 'pyro', name: 'Пиромеханика', cost: 5, icon: '🐉', type: 'unit_dragon',
     footprint: 3, // 3x3 для спавна
     desc: 'Меха-дракон: летающий, дальность 10 кл, сплэш и краска 2.5 кл',
-    hp: Math.round(BASE_CART_HP * 1.55), // как у мономёта
-    dmg: Math.round(BASE_MINION_HP * 0.92), // чуть меньше хп миньона
+    hp: Math.round(BASE_CART_HP * 1.55),
+    dmg: Math.round(BASE_MINION_HP * 0.92),
     speed: 4.1 * CELL, range: 10 * CELL, atkSpeed: 1.0, splashCells: 2.5,
-    visualW: 7 * CELL, visualH: 6 * CELL, radius: 1.2 * CELL, flying: true
+    radius: 1.2 * CELL, flying: true
   },
   rockets: {
     id: 'rockets', name: 'Три ракеты', cost: 2, icon: '🚀', type: 'spell_rockets',
     footprint: 5, // 5x5 клеток для запуска
-    desc: '3 ракеты веером: сносят x11 от хп миньона и взрываются на 2.5 кл',
+    desc: '3 ракеты из зоны сброса: летят над своими, бьют x11 от миньона',
     dmg: BASE_MINION_HP * 11, speed: 12 * CELL, splashCells: 2.5
   }
 };
