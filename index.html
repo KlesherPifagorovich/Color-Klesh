@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>Color Clash 1v1 — Custom Edition</title>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com"></script>
 <style>
   * { box-sizing: border-box; user-select: none; font-family: 'Segoe UI', Tahoma, sans-serif; }
   body { margin: 0; background: #161822; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
@@ -61,7 +61,7 @@
     <div id="hostInfo" style="display:none;">
       <p style="margin-bottom:5px;">Отправь этот код другу:</p>
       <div class="code-box" id="roomCodeDisplay">...</div>
-      <p id="hostStatus" style="color:#ffa502; font-size:14px;">Ожидание подключения друга...</p>
+      <p id="hostStatus" style="color:#ffa502; font-size:14px;">Подключение к серверу...</p>
     </div>
     <hr style="border-color:#32364a; margin:20px 0;">
     <div>
@@ -156,11 +156,17 @@ const CARDS = {
   }
 };
 
-// ================= СЕТЕВОЙ СЛОЙ (PEERJS) =================
-let peer = null;
-let conn = null;
+// ================= СЕТЕВОЙ СЛОЙ (MQTT С АВТО-ПЕРЕКЛЮЧЕНИЕМ СЕРВЕРОВ) =================
+const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://hivemq.com'
+];
+let brokerIdx = 0;
+let client = null;
+let roomTopic = '';
 let isHost = false;
-let myTeam = 1; // 1 = Синий (снизу), 2 = Красный (сверху)
+let myTeam = 1;
+let myClientId = 'p_' + Math.random().toString(36).substr(2, 9);
 let myDeck = [];
 let myReady = false;
 let oppReady = false;
@@ -177,58 +183,79 @@ function generateCode() {
   return res;
 }
 
-function createRoom() {
-  const code = generateCode();
-  document.getElementById('createBtn').disabled = true;
-  document.getElementById('hostInfo').style.display = 'block';
-  document.getElementById('roomCodeDisplay').innerText = code;
-  
-  peer = new Peer('cc1v1-' + code);
-  peer.on('open', () => {
-    isHost = true;
-    myTeam = 1;
-  });
-  peer.on('connection', (c) => {
-    conn = c;
-    setupConnection();
-  });
-  peer.on('error', (err) => {
-    document.getElementById('connError').innerText = 'Ошибка сети: ' + err.type;
-  });
+function sendNet(payload) {
+  if(client && client.connected) {
+    payload.sender = myClientId;
+    client.publish(roomTopic, JSON.stringify(payload));
+  }
 }
 
-function joinRoom() {
-  const code = document.getElementById('joinCodeInput').value.trim().toUpperCase();
-  if(code.length < 4) return;
-  document.getElementById('joinBtn').disabled = true;
-  document.getElementById('connError').innerText = 'Подключение...';
+function connectBroker(code, asHost) {
+  isHost = asHost;
+  myTeam = asHost ? 1 : 2;
+  roomTopic = 'colorclash1v1/v2/room/' + code;
 
-  peer = new Peer();
-  peer.on('open', () => {
-    isHost = false;
-    myTeam = 2;
-    conn = peer.connect('cc1v1-' + code);
-    setupConnection();
-  });
-  peer.on('error', (err) => {
-    document.getElementById('connError').innerText = 'Не удалось подключиться. Проверь код!';
-    document.getElementById('joinBtn').disabled = false;
-  });
-}
+  if(typeof mqtt === 'undefined') {
+    document.getElementById('connError').innerText = 'Не загрузилась библиотека связи (unpkg заблокирован провайдером).';
+    return;
+  }
 
-function setupConnection() {
-  conn.on('open', () => {
-    initDraft();
-    showScreen('draftScreen');
+  const url = BROKERS[brokerIdx];
+  let connectedFlag = false;
+  client = mqtt.connect(url, { connectTimeout: 4000, reconnectPeriod: 0 });
+
+  const fallbackTimer = setTimeout(() => {
+    if(!connectedFlag) {
+      client.end(true);
+      if(brokerIdx + 1 < BROKERS.length) {
+        brokerIdx++;
+        document.getElementById('connError').innerText = 'Основной сервер не ответил, пробую резервный...';
+        connectBroker(code, asHost);
+      } else {
+        document.getElementById('connError').innerText = 'Провайдер блокирует публичные серверы. Включи VPN или напиши в чат — сделаем прямое подключение без серверов!';
+        document.getElementById('createBtn').disabled = false;
+        document.getElementById('joinBtn').disabled = false;
+      }
+    }
+  }, 4500);
+
+  client.on('connect', () => {
+    connectedFlag = true;
+    clearTimeout(fallbackTimer);
+    document.getElementById('connError').innerText = '';
+    client.subscribe(roomTopic, (err) => {
+      if(err) {
+        document.getElementById('connError').innerText = 'Ошибка подписки на комнату';
+        return;
+      }
+      if(isHost) {
+        document.getElementById('hostStatus').innerText = 'Сервер подключён! Ожидание друга...';
+        document.getElementById('hostStatus').style.color = '#2ed573';
+      } else {
+        sendNet({ type: 'JOIN_HELLO' });
+      }
+    });
   });
-  conn.on('data', (data) => {
-    if(data.type === 'READY') {
+
+  client.on('message', (topic, message) => {
+    if(topic !== roomTopic) return;
+    let data;
+    try { data = JSON.parse(message.toString()); } catch(e) { return; }
+    if(data.sender === myClientId) return;
+
+    if(data.type === 'JOIN_HELLO' && isHost) {
+      sendNet({ type: 'HOST_WELCOME' });
+      initDraft();
+      showScreen('draftScreen');
+    } else if(data.type === 'HOST_WELCOME' && !isHost) {
+      initDraft();
+      showScreen('draftScreen');
+    } else if(data.type === 'READY') {
       oppReady = true;
       checkBothReady();
     } else if(data.type === 'START_MATCH' && !isHost) {
       startMatch();
     } else if(data.type === 'PLAY_CARD' && isHost) {
-      // Гость присылает координаты в своей системе (где он снизу), хост инвертирует их
       handlePlayCard(2, data.cardId, W - data.x, H - data.y);
     } else if(data.type === 'STATE' && !isHost) {
       applyClientState(data.state);
@@ -239,6 +266,22 @@ function setupConnection() {
       showScreen('draftScreen');
     }
   });
+}
+
+function createRoom() {
+  const code = generateCode();
+  document.getElementById('createBtn').disabled = true;
+  document.getElementById('hostInfo').style.display = 'block';
+  document.getElementById('roomCodeDisplay').innerText = code;
+  connectBroker(code, true);
+}
+
+function joinRoom() {
+  const code = document.getElementById('joinCodeInput').value.trim().toUpperCase();
+  if(code.length < 4) return;
+  document.getElementById('joinBtn').disabled = true;
+  document.getElementById('connError').innerText = 'Подключение...';
+  connectBroker(code, false);
 }
 
 // ================= ДРАФТ КОЛОДЫ =================
@@ -283,19 +326,19 @@ function confirmDeck() {
   myReady = true;
   document.getElementById('readyBtn').disabled = true;
   document.getElementById('readyStatus').innerText = 'Ждём, пока друг соберёт колоду...';
-  conn.send({ type: 'READY' });
+  sendNet({ type: 'READY' });
   checkBothReady();
 }
 
 function checkBothReady() {
   if(myReady && oppReady && isHost) {
-    conn.send({ type: 'START_MATCH' });
+    sendNet({ type: 'START_MATCH' });
     startMatch();
   }
 }
 
 function backToDraft() {
-  conn.send({ type: 'REMATCH' });
+  sendNet({ type: 'REMATCH' });
   initDraft();
   showScreen('draftScreen');
 }
@@ -304,10 +347,10 @@ function backToDraft() {
 const canvas = document.getElementById('arena');
 const ctx = canvas.getContext('2d');
 const W = 360, H = 540;
-const COLS = 18, ROWS = 27; // Клетка 20x20 пикселей
+const COLS = 18, ROWS = 27;
 const CELL = 20;
 
-let grid = []; // 1 = синий, 2 = красный
+let grid = [];
 let entities = [];
 let projectiles = [];
 let effects = [];
@@ -322,7 +365,6 @@ let netTimer = 0;
 
 function startMatch() {
   showScreen('gameScreen');
-  // Инициализация поля: нижняя половина синяя (1), верхняя красная (2)
   grid = Array.from({length: ROWS}, (_, r) => 
     Array.from({length: COLS}, () => r >= ROWS / 2 ? 1 : 2)
   );
@@ -333,7 +375,6 @@ function startMatch() {
   gameTime = 120;
   selectedSlot = 0;
 
-  // Перемешиваем колоду
   let shuffled = [...myDeck].sort(() => Math.random() - 0.5);
   hand = shuffled.slice(0, 4);
   drawQueue = shuffled.slice(4);
@@ -363,7 +404,6 @@ function renderHand() {
   document.getElementById('nextCardText').innerText = `Следующая: ${nextC.icon} ${nextC.name} (${nextC.cost})`;
 }
 
-// Клик по арене для высадки карты
 canvas.addEventListener('mousedown', (e) => {
   if(!gameRunning) return;
   const rect = canvas.getBoundingClientRect();
@@ -374,14 +414,11 @@ canvas.addEventListener('mousedown', (e) => {
   const card = CARDS[cardId];
   if(!card || elixir < card.cost) return;
 
-  // Юниты и здания ставятся только на своей половине (нижняя часть экрана для игрока)
-  // Заклинания (Пила, Три ракеты) можно кидать куда угодно
   if((card.type === 'unit' || card.type === 'building') && clickY < H * 0.48) {
-    return; // Нельзя ставить юнитов на вражеской базе
+    return;
   }
 
   elixir -= card.cost;
-  // Ротация карты в руке
   drawQueue.push(cardId);
   hand[selectedSlot] = drawQueue.shift();
   renderHand();
@@ -389,11 +426,10 @@ canvas.addEventListener('mousedown', (e) => {
   if(isHost) {
     handlePlayCard(1, cardId, clickX, clickY);
   } else {
-    conn.send({ type: 'PLAY_CARD', cardId, x: clickX, y: clickY });
+    sendNet({ type: 'PLAY_CARD', cardId, x: clickX, y: clickY });
   }
 });
 
-// Закрашивание клеток вокруг точки
 function paintArea(x, y, radiusCells, team) {
   const c = Math.floor(x / CELL);
   const r = Math.floor(y / CELL);
@@ -409,7 +445,6 @@ function paintArea(x, y, radiusCells, team) {
   }
 }
 
-// Спавн карт (выполняется только на Хосте)
 function handlePlayCard(team, cardId, x, y) {
   const c = CARDS[cardId];
   if(c.type === 'unit') {
@@ -428,7 +463,6 @@ function handlePlayCard(team, cardId, x, y) {
       hp: c.hp, maxHp: c.hp, atkCd: 0, life: c.lifeTime
     });
   } else if(c.type === 'spell_line') {
-    // Пила едет от своей стороны к вражеской через точку клика
     const startY = team === 1 ? H - 20 : 20;
     const dirY = team === 1 ? -1 : 1;
     projectiles.push({
@@ -436,7 +470,6 @@ function handlePlayCard(team, cardId, x, y) {
       dmg: c.dmg, radius: c.radius, hitIds: []
     });
   } else if(c.type === 'spell_rockets') {
-    // 3 ракеты падают с небольшой задержкой в треугольнике вокруг точки
     const offsets = [[0, -22], [-24, 18], [24, 18]];
     offsets.forEach((off, idx) => {
       projectiles.push({
@@ -453,12 +486,11 @@ function updateHost(dt) {
     gameTime = 0;
     gameRunning = false;
     const { bluePct, redPct } = calcScore();
-    conn.send({ type: 'GAME_OVER', bluePct, redPct });
+    sendNet({ type: 'GAME_OVER', bluePct, redPct });
     showGameOver(bluePct, redPct);
     return;
   }
 
-  // Обновление юнитов и зданий
   for(let i = entities.length - 1; i >= 0; i--) {
     const e = entities[i];
     const spec = CARDS[e.cardId];
@@ -470,7 +502,6 @@ function updateHost(dt) {
       paintArea(e.x, e.y, spec.paintRadius, e.team);
       if(e.hp <= 0) { entities.splice(i, 1); continue; }
 
-      // Пиромеханика бьёт всех вокруг
       if(spec.aoeRing) {
         if(e.atkCd <= 0) {
           e.atkCd = 1 / spec.atkSpeed;
@@ -482,7 +513,6 @@ function updateHost(dt) {
           });
         }
       } else {
-        // Мономёт ищет ближайшую цель
         let target = findNearestEnemy(e, spec.range);
         if(target && e.atkCd <= 0) {
           e.atkCd = 1 / spec.atkSpeed;
@@ -494,25 +524,20 @@ function updateHost(dt) {
       }
     } else if(spec.type === 'unit') {
       if(e.hp <= 0) { entities.splice(i, 1); continue; }
-      // Красим клетку под юнитом
       paintArea(e.x, e.y, spec.paintRadius, e.team);
 
-      // Поиск цели в радиусе обзора (140px)
       let target = findNearestEnemy(e, 140);
       if(target) {
         const dist = Math.hypot(target.x - e.x, target.y - e.y);
         if(dist <= spec.range) {
-          // Атака
           if(e.atkCd <= 0) {
             e.atkCd = 1 / spec.atkSpeed;
             if(spec.range > 50) {
-              // Дальний бой (Купидон)
               projectiles.push({
                 type: 'bullet', team: e.team, x: e.x, y: e.y, targetId: target.id,
                 speed: 260, dmg: spec.dmg
               });
             } else {
-              // Ближний бой (Тележка, Миньоны, Обёртка со сплэшем)
               if(spec.splash) {
                 effects.push({ type: 'ring', x: target.x, y: target.y, r: spec.splash, team: e.team, ttl: 0.2 });
                 paintArea(target.x, target.y, 1, e.team);
@@ -527,23 +552,19 @@ function updateHost(dt) {
             }
           }
         } else {
-          // Идём к цели
           const angle = Math.atan2(target.y - e.y, target.x - e.x);
           e.x += Math.cos(angle) * spec.speed * dt;
           e.y += Math.sin(angle) * spec.speed * dt;
         }
       } else {
-        // Нет врагов рядом — едем вперёд красить территорию противника
         const dirY = e.team === 1 ? -1 : 1;
         e.y += dirY * spec.speed * dt;
-        // Упёрлись в край арены — разворачиваемся или смещаемся вбок
         if(e.y < 20) { e.y = 20; e.x += (e.x < W/2 ? 40 : -40) * dt; }
         if(e.y > H - 20) { e.y = H - 20; e.x += (e.x < W/2 ? 40 : -40) * dt; }
       }
     }
   }
 
-  // Снаряды и заклинания
   for(let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
     if(p.type === 'saw') {
@@ -603,7 +624,6 @@ function calcScore() {
 }
 
 function applyClientState(st) {
-  // Гость получает данные от Хоста и отзеркаливает координаты, чтобы играть снизу вверх!
   grid = st.grid.slice().reverse().map(row => row.slice().reverse());
   entities = st.entities.map(e => ({ ...e, x: W - e.x, y: H - e.y }));
   projectiles = st.projectiles.map(p => ({
@@ -621,12 +641,10 @@ function gameLoop(now) {
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
 
-  // Реген эликсира у каждого игрока
   if(elixir < 10) {
     elixir = Math.min(10, elixir + dt * 0.75);
     document.getElementById('elixirFill').style.width = (elixir * 10) + '%';
     document.getElementById('elixirText').innerText = `Эликсир: ${Math.floor(elixir)} / 10`;
-    // Обновляем доступность карт в руке
     const cardsDom = document.querySelectorAll('.hand-card');
     hand.forEach((cid, i) => {
       if(cardsDom[i]) cardsDom[i].classList.toggle('disabled', elixir < CARDS[cid].cost);
@@ -636,9 +654,9 @@ function gameLoop(now) {
   if(isHost) {
     updateHost(dt);
     netTimer += dt;
-    if(netTimer >= 0.05) { // 20 кадров в секунду синхронизация
+    if(netTimer >= 0.06) {
       netTimer = 0;
-      conn.send({ type: 'STATE', state: { grid, entities, projectiles, gameTime } });
+      sendNet({ type: 'STATE', state: { grid, entities, projectiles, gameTime } });
     }
   }
 
@@ -649,7 +667,6 @@ function gameLoop(now) {
 function renderArena(dt) {
   ctx.clearRect(0, 0, W, H);
 
-  // 1. Сетка цветов
   for(let r = 0; r < ROWS; r++) {
     for(let c = 0; c < COLS; c++) {
       ctx.fillStyle = grid[r][c] === 1 ? '#293578' : '#782632';
@@ -657,13 +674,11 @@ function renderArena(dt) {
     }
   }
 
-  // Линия границы высадки
   ctx.strokeStyle = 'rgba(255,255,255,0.2)';
   ctx.setLineDash([6, 6]);
   ctx.beginPath(); ctx.moveTo(0, H * 0.48); ctx.lineTo(W, H * 0.48); ctx.stroke();
   ctx.setLineDash([]);
 
-  // 2. Эффекты взрывов и сплэша
   for(let i = effects.length - 1; i >= 0; i--) {
     const ef = effects[i];
     ef.ttl -= dt;
@@ -674,7 +689,6 @@ function renderArena(dt) {
     if(ef.ttl <= 0) effects.splice(i, 1);
   }
 
-  // 3. Юниты и башни
   entities.forEach(e => {
     const spec = CARDS[e.cardId];
     const isBlue = e.team === 1;
@@ -686,13 +700,11 @@ function renderArena(dt) {
     ctx.strokeStyle = '#fff';
     ctx.stroke();
 
-    // Иконка
     ctx.font = spec.count > 1 ? '13px sans-serif' : '18px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(spec.icon, e.x, e.y);
 
-    // Полоска HP
     const hpW = 24;
     ctx.fillStyle = '#000';
     ctx.fillRect(e.x - hpW/2, e.y - 22, hpW, 4);
@@ -700,13 +712,11 @@ function renderArena(dt) {
     ctx.fillRect(e.x - hpW/2, e.y - 22, hpW * Math.max(0, e.hp / e.maxHp), 4);
   });
 
-  // 4. Снаряды
   projectiles.forEach(p => {
     if(p.type === 'saw') {
       ctx.font = '24px sans-serif';
       ctx.fillText('🪚', p.x, p.y);
     } else if(p.type === 'rocket') {
-      // Прицел падающей ракеты
       ctx.beginPath();
       ctx.arc(p.tx, p.ty, p.radius * 0.6, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffa502';
@@ -721,7 +731,6 @@ function renderArena(dt) {
     }
   });
 
-  // 5. Обновление счёта и таймера
   const { bluePct, redPct } = calcScore();
   document.getElementById('bluePctText').innerText = `Синие: ${bluePct}%`;
   document.getElementById('redPctText').innerText = `Красные: ${redPct}%`;
