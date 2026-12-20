@@ -1,173 +1,486 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<title>Color Clash 1v1 — Custom Edition</title>
-<script src="https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js"></script>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://w3.org viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎨</text></svg>">
-<style>
-  * { box-sizing: border-box; user-select: none; font-family: 'Segoe UI', Tahoma, sans-serif; }
-  body { margin: 0; background: #14161f; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 8px; }
-  h1 {
-    margin: 4px 0 8px 0;
-    font-size: 24px;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    background: linear-gradient(90deg, #ff4757, #3742fa);
-    background-clip: text;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-  .screen { display: none; flex-direction: column; align-items: center; width: 100%; max-width: 560px; }
-  .screen.active { display: flex; }
-  .panel { background: #202332; border-radius: 12px; padding: 18px; width: 100%; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
-  button { background: #3742fa; color: white; border: none; padding: 10px 18px; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer; transition: 0.15s; margin: 4px; }
-  button:hover { background: #5352ed; transform: translateY(-1px); }
-  button:disabled { background: #4b4e63; cursor: not-allowed; transform: none; }
-  button.red { background: #ff4757; }
-  button.red:hover { background: #ff6b81; }
-  input { padding: 10px; font-size: 17px; border-radius: 8px; border: 2px solid #3c4057; background: #14161f; color: #fff; text-align: center; width: 150px; text-transform: uppercase; font-weight: bold; }
-  .code-box { font-size: 30px; font-weight: 900; letter-spacing: 4px; color: #2ed573; background: #14161f; padding: 8px 18px; border-radius: 8px; margin: 12px 0; border: 2px dashed #2ed573; }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Color Clash 1v1</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://w3.org viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎨</text></svg>" />
+  <script src="https://unpkg.com"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
 
-  /* Сборка колоды */
-  .card-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; width: 100%; }
-  .draft-card { background: #2c3044; border: 2px solid #3f445e; border-radius: 8px; padding: 8px 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; transition: 0.15s; position: relative; }
-  .draft-card.selected { border-color: #2ed573; background: #223b33; transform: scale(1.03); }
-  .draft-card .cost { position: absolute; top: 4px; left: 5px; background: #a55eea; color: #fff; font-weight: bold; font-size: 11px; width: 19px; height: 19px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
-  .draft-card .size-tag { position: absolute; top: 4px; right: 5px; background: #14161f; color: #a4b0be; font-size: 10px; padding: 1px 4px; border-radius: 4px; }
-  .draft-card .icon { font-size: 24px; margin-top: 10px; }
-  .draft-card .name { font-size: 12px; font-weight: bold; margin-top: 4px; text-align: center; }
-  .draft-card .desc { font-size: 10px; color: #a4b0be; margin-top: 3px; line-height: 1.15; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #141722;
+      color: #fff;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
 
-  /* Боевой интерфейс */
-  .top-bar { display: flex; justify-content: space-between; align-items: center; width: 360px; margin-bottom: 5px; font-weight: bold; font-size: 15px; }
-  .timer-box { background: #202332; padding: 3px 10px; border-radius: 6px; border: 1px solid #3c4057; }
-  .timer-box.overtime { color: #ffa502; border-color: #ffa502; box-shadow: 0 0 10px rgba(255,165,2,0.3); }
-  .score-bar { width: 360px; height: 12px; background: #ff4757; border-radius: 6px; overflow: hidden; display: flex; margin-bottom: 6px; border: 2px solid #fff; }
-  .score-blue { height: 100%; background: #3742fa; transition: width 0.15s; width: 50%; }
-  .arena-wrap { position: relative; width: 360px; height: 720px; }
-  canvas { background: #2f3542; border-radius: 6px; border: 2px solid #57606f; cursor: crosshair; display: block; box-shadow: 0 8px 25px rgba(0,0,0,0.6); }
+    #fullscreenBtn {
+      position: fixed;
+      top: 8px;
+      right: 8px;
+      z-index: 1000;
+      background: rgba(30, 36, 56, 0.85);
+      border: 1px solid #4b5587;
+      color: #fff;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    #fullscreenBtn:hover {
+      background: #2f3859;
+    }
 
-  /* Эмодзи */
-  .emote-bar { position: absolute; top: 8px; right: -46px; display: flex; flex-direction: column; gap: 6px; background: #202332; padding: 6px; border-radius: 8px; border: 1px solid #3c4057; }
-  .emote-btn { background: #2c3044; border: none; border-radius: 6px; font-size: 18px; width: 32px; height: 32px; padding: 0; margin: 0; cursor: pointer; }
-  .emote-btn:hover { background: #3f445e; transform: scale(1.1); }
-  .emote-popup { position: absolute; left: 50%; transform: translateX(-50%); background: rgba(20, 22, 31, 0.92); border: 2px solid #ffa502; border-radius: 14px; padding: 6px 14px; font-size: 26px; pointer-events: none; z-index: 20; animation: popFade 2.2s forwards; }
-  @keyframes popFade {
-    0% { opacity: 0; transform: translate(-50%, 10px) scale(0.7); }
-    15% { opacity: 1; transform: translate(-50%, 0) scale(1.05); }
-    80% { opacity: 1; transform: translate(-50%, -6px) scale(1); }
-    100% { opacity: 0; transform: translate(-50%, -14px) scale(0.9); }
-  }
+    .screen {
+      display: none;
+      width: 100%;
+      max-width: 440px;
+      height: 100dvh;
+      padding: 10px;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+    }
+    .screen.active {
+      display: flex;
+    }
 
-  /* Нижняя панель (Эликсир + Рука + Следующая карта сбоку) */
-  .hud { width: 430px; margin-top: 8px; background: #202332; padding: 8px 10px; border-radius: 10px; border: 1px solid #32364a; }
-  .elixir-wrap { width: 100%; height: 16px; background: #14161f; border-radius: 8px; overflow: hidden; position: relative; margin-bottom: 8px; border: 1px solid #a55eea; }
-  .elixir-fill { height: 100%; background: linear-gradient(90deg, #8854d0, #a55eea); width: 50%; transition: width 0.05s linear; }
-  .elixir-fill.x2 { background: linear-gradient(90deg, #ff9f43, #ee5253); }
-  .elixir-text { position: absolute; width: 100%; text-align: center; top: 0; font-size: 11px; font-weight: bold; line-height: 16px; text-shadow: 1px 1px 2px #000; }
+    /* Лобби */
+    .lobby-box {
+      background: #1e2438;
+      border: 2px solid #353f66;
+      border-radius: 16px;
+      padding: 24px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    .lobby-box h1 {
+      margin: 0 0 18px;
+      font-size: 28px;
+      background: linear-gradient(90deg, #5352ed, #ff4757);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .btn {
+      width: 100%;
+      padding: 12px;
+      margin: 6px 0;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      color: #fff;
+      background: #3742fa;
+      transition: 0.15s;
+    }
+    .btn:hover:not(:disabled) { filter: brightness(1.12); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-bot { background: #ffa502; color: #141722; }
+    .btn-green { background: #2ed573; color: #141722; }
+    .btn-red { background: #ff4757; color: #fff; }
 
-  .deck-row { display: flex; align-items: stretch; gap: 8px; }
-  .hand { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-  .hand-card { background: #2c3044; border: 2px solid #4b516e; border-radius: 8px; padding: 5px 2px; text-align: center; cursor: pointer; position: relative; transition: 0.1s; }
-  .hand-card.active { border-color: #ffa502; transform: translateY(-5px); background: #3d382e; }
-  .hand-card.disabled { opacity: 0.45; cursor: not-allowed; }
-  .hand-card .cost { position: absolute; top: 2px; left: 4px; background: #a55eea; font-size: 11px; font-weight: bold; padding: 1px 5px; border-radius: 10px; }
-  .hand-card .hotkey { position: absolute; top: 2px; right: 4px; background: #14161f; color: #a4b0be; font-size: 10px; padding: 1px 4px; border-radius: 4px; }
-  .hand-card .icon { font-size: 20px; margin-top: 8px; }
-  .hand-card .name { font-size: 10px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .join-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .join-row input {
+      flex: 1;
+      padding: 10px;
+      border-radius: 10px;
+      border: 2px solid #353f66;
+      background: #141722;
+      color: #fff;
+      font-size: 16px;
+      text-align: center;
+      text-transform: uppercase;
+      letter-spacing: 3px;
+    }
+    .join-row .btn { width: auto; padding: 10px 18px; margin: 0; }
 
-  .next-panel { width: 66px; background: #181a26; border: 1px solid #3c4057; border-radius: 8px; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-  .next-label { font-size: 9px; color: #a4b0be; text-transform: uppercase; margin-bottom: 2px; }
-  .next-icon { font-size: 18px; }
-  .next-name { font-size: 9px; font-weight: bold; color: #dfe4ea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 58px; }
-  .next-cost { font-size: 10px; color: #a55eea; font-weight: bold; }
-</style>
+    #roomCodeDisplay {
+      font-size: 32px;
+      font-weight: 900;
+      letter-spacing: 6px;
+      color: #2ed573;
+      margin: 10px 0;
+    }
+
+    /* Драфт колоды */
+    #draftScreen {
+      justify-content: space-between;
+      padding: 12px;
+    }
+    .draft-header {
+      text-align: center;
+      width: 100%;
+    }
+    .draft-header h2 { margin: 4px 0; font-size: 20px; }
+    #allCardsGrid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      width: 100%;
+      overflow-y: auto;
+      padding: 4px;
+      flex: 1;
+    }
+    .draft-card {
+      background: #1e2438;
+      border: 2px solid #353f66;
+      border-radius: 12px;
+      padding: 8px;
+      position: relative;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .draft-card.selected {
+      border-color: #2ed573;
+      background: #233834;
+    }
+    .draft-card .cost {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      background: #8c7ae6;
+      color: #fff;
+      font-weight: bold;
+      font-size: 12px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .draft-card .size-tag {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      font-size: 10px;
+      background: #2f3542;
+      padding: 2px 5px;
+      border-radius: 6px;
+      color: #ced6e0;
+    }
+    .draft-card .icon { font-size: 26px; margin: 4px 0; }
+    .draft-card .name { font-weight: bold; font-size: 13px; }
+    .draft-card .desc { font-size: 10px; color: #a4b0be; margin-top: 3px; line-height: 1.2; }
+
+    /* Экран боя (адаптирован по высоте без скролла) */
+    #gameScreen {
+      padding: 6px;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .top-hud {
+      width: 100%;
+      flex-shrink: 0;
+    }
+    .score-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: bold;
+      margin-bottom: 3px;
+    }
+    #timerText {
+      background: #1e2438;
+      padding: 2px 10px;
+      border-radius: 8px;
+      border: 1px solid #4b5587;
+    }
+    #timerText.overtime {
+      border-color: #ffa502;
+      color: #ffa502;
+    }
+    .score-bar {
+      width: 100%;
+      height: 8px;
+      background: #ff4757;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    #scoreFill {
+      height: 100%;
+      width: 50%;
+      background: #3742fa;
+      transition: width 0.15s;
+    }
+
+    #arenaWrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    canvas#arena {
+      height: 100%;
+      width: auto;
+      max-width: 100%;
+      aspect-ratio: 360 / 720;
+      border-radius: 10px;
+      touch-action: none;
+      display: block;
+    }
+
+    .emote-popup {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 38px;
+      background: rgba(20, 23, 34, 0.85);
+      border: 2px solid #fff;
+      border-radius: 16px;
+      padding: 4px 12px;
+      pointer-events: none;
+      animation: popFade 2.2s forwards;
+    }
+    @keyframes popFade {
+      0% { opacity: 0; transform: translate(-50%, 10px) scale(0.7); }
+      15% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      85% { opacity: 1; }
+      100% { opacity: 0; transform: translate(-50%, -10px); }
+    }
+
+    .bottom-hud {
+      width: 100%;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .elixir-wrap {
+      position: relative;
+      width: 100%;
+      height: 18px;
+      background: #1e2438;
+      border-radius: 9px;
+      overflow: hidden;
+      border: 1px solid #4b5587;
+    }
+    #elixirFill {
+      height: 100%;
+      width: 50%;
+      background: linear-gradient(90deg, #8c7ae6, #be2edd);
+      transition: width 0.08s linear;
+    }
+    #elixirFill.x2 {
+      background: linear-gradient(90deg, #ffa502, #ff6348);
+    }
+    #elixirText {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: bold;
+      text-shadow: 0 1px 2px #000;
+    }
+
+    .deck-row {
+      display: flex;
+      gap: 5px;
+      align-items: stretch;
+      height: 66px;
+    }
+    #handContainer {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+    }
+    .hand-card {
+      background: #1e2438;
+      border: 2px solid #353f66;
+      border-radius: 10px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 2px;
+    }
+    .hand-card.active {
+      border-color: #2ed573;
+      transform: translateY(-3px);
+      background: #233834;
+    }
+    .hand-card.disabled {
+      opacity: 0.45;
+    }
+    .hand-card .cost {
+      position: absolute;
+      top: 2px;
+      left: 3px;
+      background: #8c7ae6;
+      font-size: 10px;
+      font-weight: bold;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .hand-card .hotkey {
+      position: absolute;
+      top: 2px;
+      right: 4px;
+      font-size: 9px;
+      color: #a4b0be;
+    }
+    .hand-card .icon { font-size: 22px; line-height: 1; }
+    .hand-card .name { font-size: 9px; font-weight: bold; text-align: center; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+    .next-box {
+      width: 56px;
+      background: #161a29;
+      border: 1px solid #353f66;
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      color: #a4b0be;
+      padding: 2px;
+    }
+    #nextCardIcon { font-size: 18px; }
+    #nextCardName { display: none; }
+
+    .emotes-row {
+      display: flex;
+      justify-content: space-around;
+      gap: 4px;
+    }
+    .emote-btn {
+      flex: 1;
+      background: #1e2438;
+      border: 1px solid #353f66;
+      border-radius: 8px;
+      padding: 3px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+  </style>
 </head>
 <body>
 
-<h1>Color Clash 1v1</h1>
+  <button id="fullscreenBtn" onclick="toggleFullscreen()" title="На весь экран">⛶</button>
 
-<!-- ЭКРАН 1: ЛОББИ -->
-<div id="lobbyScreen" class="screen active">
-  <div class="panel">
-    <p style="color:#a4b0be; margin-top:0; font-size:14px;">24×48 • Равные условия • Без прокачки • Все карты открыты</p>
-    <button id="createBtn" onclick="createRoom()">Создать комнату (Синий)</button>
-    <button onclick="startBotMatch()" style="background:#ffa502; color:#000; margin-top:8px;">🤖 Тренировка с ботом</button>
-    <div id="hostInfo" style="display:none;">
-      <p style="margin-bottom:4px; font-size:14px;">Отправь этот код другу:</p>
-      <div class="code-box" id="roomCodeDisplay">...</div>
-      <p id="hostStatus" style="color:#ffa502; font-size:13px;">Подключение к серверу...</p>
-    </div>
-    <hr style="border-color:#32364a; margin:16px 0;">
-    <div>
-      <input type="text" id="joinCodeInput" placeholder="КОД" maxlength="6">
-      <button class="red" id="joinBtn" onclick="joinRoom()">Войти (Красный)</button>
-    </div>
-    <p id="connError" style="color:#ff4757; font-size:13px; margin-top:10px;"></p>
-  </div>
-</div>
+  <!-- 1. ЛОББИ -->
+  <div id="lobbyScreen" class="screen active">
+    <div class="lobby-box">
+      <h1>🎨 Color Clash 1v1</h1>
+      <button id="createBtn" class="btn" onclick="createRoom()">Создать комнату (1 на 1)</button>
+      <div id="hostInfo" style="display:none; margin: 10px 0;">
+        <div>Код комнаты:</div>
+        <div id="roomCodeDisplay">----</div>
+        <div id="hostStatus" style="font-size: 13px; color: #a4b0be;">Подключение...</div>
+      </div>
 
-<!-- ЭКРАН 2: СБОРКА КОЛОДЫ -->
-<div id="draftScreen" class="screen">
-  <div class="panel">
-    <h3 style="margin:0 0 4px 0;">Собери колоду (выбери 6 карт)</h3>
-    <p id="draftCounter" style="margin:0; color:#2ed573; font-weight:bold; font-size:14px;">Выбрано: 0 / 6</p>
-    <div class="card-grid" id="allCardsGrid"></div>
-    <button id="readyBtn" disabled onclick="confirmDeck()">Готов к бою!</button>
-    <p id="readyStatus" style="color:#ffa502; font-size:13px; margin-top:6px;"></p>
-  </div>
-</div>
+      <div class="join-row">
+        <input id="joinCodeInput" maxlength="4" placeholder="КОД" />
+        <button id="joinBtn" class="btn btn-green" onclick="joinRoom()">Войти</button>
+      </div>
 
-<!-- ЭКРАН 3: БОЙ -->
-<div id="gameScreen" class="screen">
-  <div class="top-bar">
-    <span id="bluePctText" style="color:#5352ed;">Синие: 50%</span>
-    <span id="timerText" class="timer-box">03:00</span>
-    <span id="redPctText" style="color:#ff4757;">Красные: 50%</span>
-  </div>
-  <div class="score-bar"><div class="score-blue" id="scoreFill"></div></div>
-
-  <div class="arena-wrap" id="arenaWrap">
-    <canvas id="arena" width="360" height="720"></canvas>
-    <div class="emote-bar">
-      <button class="emote-btn" onclick="sendEmote('👍')">👍</button>
-      <button class="emote-btn" onclick="sendEmote('😂')">😂</button>
-      <button class="emote-btn" onclick="sendEmote('😱')">😱</button>
-      <button class="emote-btn" onclick="sendEmote('😭')">😭</button>
-      <button class="emote-btn" onclick="sendEmote('🔥')">🔥</button>
-      <button class="emote-btn" onclick="sendEmote('GG')">GG</button>
+      <div style="margin: 14px 0 6px; font-size: 12px; color: #747d8c;">или</div>
+      <button class="btn btn-bot" onclick="startBotMatch()">🤖 Тренировка с ботом</button>
+      <div id="connError" style="color: #ff4757; font-size: 13px; margin-top: 10px;"></div>
     </div>
   </div>
 
-  <div class="hud">
-    <div class="elixir-wrap">
-      <div class="elixir-fill" id="elixirFill"></div>
-      <div class="elixir-text" id="elixirText">Эликсир: 5 / 10</div>
+  <!-- 2. ДРАФТ КОЛОДЫ -->
+  <div id="draftScreen" class="screen">
+    <div class="draft-header">
+      <h2>Собери колоду (6 карт)</h2>
+      <div id="draftCounter" style="font-size: 14px; color: #2ed573;">Выбрано: 0 / 6</div>
     </div>
-    <div class="deck-row">
-      <div class="hand" id="handContainer"></div>
-      <div class="next-panel">
-        <span class="next-label">Далее</span>
-        <span class="next-icon" id="nextCardIcon">-</span>
-        <span class="next-name" id="nextCardName">-</span>
-        <span class="next-cost" id="nextCardCost"></span>
+    <div id="allCardsGrid"></div>
+    <div style="width: 100%; margin-top: 8px;">
+      <button id="readyBtn" class="btn btn-green" disabled onclick="confirmDeck()">Готов к бою!</button>
+      <div id="readyStatus" style="text-align:center; font-size: 13px; color: #ffa502; min-height: 18px;"></div>
+    </div>
+  </div>
+
+  <!-- 3. ИГРОВАЯ АРЕНА -->
+  <div id="gameScreen" class="screen">
+    <div class="top-hud">
+      <div class="score-row">
+        <span id="bluePctText" style="color: #70a1ff;">Синие: 50%</span>
+        <span id="timerText">3:00</span>
+        <span id="redPctText" style="color: #ff6b81;">Красные: 50%</span>
+      </div>
+      <div class="score-bar"><div id="scoreFill"></div></div>
+    </div>
+
+    <div id="arenaWrap">
+      <canvas id="arena" width="360" height="720"></canvas>
+    </div>
+
+    <div class="bottom-hud">
+      <div class="elixir-wrap">
+        <div id="elixirFill"></div>
+        <div id="elixirText">Эликсир: 5 / 10</div>
+      </div>
+      <div class="deck-row">
+        <div id="handContainer"></div>
+        <div class="next-box">
+          <div>След:</div>
+          <div id="nextCardIcon">❓</div>
+          <div id="nextCardName"></div>
+          <div id="nextCardCost">💧 0</div>
+        </div>
+      </div>
+      <div class="emotes-row">
+        <button class="emote-btn" onclick="sendEmote('👍')">👍</button>
+        <button class="emote-btn" onclick="sendEmote('😂')">😂</button>
+        <button class="emote-btn" onclick="sendEmote('😡')">😡</button>
+        <button class="emote-btn" onclick="sendEmote('😭')">😭</button>
+        <button class="emote-btn" onclick="sendEmote('🔥')">🔥</button>
       </div>
     </div>
   </div>
-</div>
 
-<!-- ЭКРАН 4: ИТОГИ -->
-<div id="endScreen" class="screen">
-  <div class="panel">
-    <h2 id="winnerTitle" style="font-size:26px; margin-top:0;">Победа!</h2>
-    <p id="finalScoreText" style="font-size:17px;"></p>
-    <button onclick="backToDraft()">Собрать новую колоду (Реванш)</button>
+  <!-- 4. КОНЕЦ МАТЧА -->
+  <div id="endScreen" class="screen">
+    <div class="lobby-box">
+      <h1 id="winnerTitle">Победа!</h1>
+      <div id="finalScoreText" style="font-size: 18px; margin-bottom: 14px;">Синие: 50% — Красные: 50%</div>
+      <div id="endStatusText" style="font-size: 14px; color: #ffa502; min-height: 20px; margin-bottom: 10px;"></div>
+      <button id="rematchBtn" class="btn btn-green" onclick="requestRematch()">🔄 Играть ещё</button>
+      <button id="leaveMatchBtn" class="btn btn-red" onclick="leaveMatch()">🚪 Выйти</button>
+    </div>
   </div>
-</div>
 
-<script src="network.js"></script>
-<script src="simulation.js"></script>
-<script src="render.js"></script>
+  <script src="network.js"></script>
+  <script src="simulation.js"></script>
+  <script src="render.js"></script>
 </body>
 </html>
