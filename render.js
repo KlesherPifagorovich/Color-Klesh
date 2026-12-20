@@ -75,9 +75,25 @@ function fromIso(clientX, clientY) {
   return { x, y, inside: canvasY >= MARGIN_TOP - 15 && canvasY <= H && x >= 0 && x <= W };
 }
 
+// ================= ИНИЦИАЛИЗАЦИЯ КАСТОМНЫХ SVG-ЭМОЦИЙ В МЕНЮ =================
+function initEmotePicker() {
+  const popup = document.getElementById('emotePickerPopup');
+  if (!popup || typeof EMOTES === 'undefined') return;
+  popup.innerHTML = '';
+  Object.values(EMOTES).forEach((em) => {
+    const btn = document.createElement('button');
+    btn.title = em.label;
+    btn.innerHTML = em.svg;
+    btn.onclick = () => sendEmote(em.id);
+    popup.appendChild(btn);
+  });
+}
+
 // ================= СТАРТ И ЦИКЛ МАТЧА =================
 function startMatch() {
   showScreen('gameScreen');
+  initEmotePicker();
+
   grid = Array.from({ length: ROWS }, (_, r) =>
     Array.from({ length: COLS }, () => (r >= ROWS / 2 ? 1 : 2))
   );
@@ -158,7 +174,6 @@ function tryDeploySelectedCard(x, y) {
   renderHand();
 }
 
-// Клавиатура (ПК)
 window.addEventListener('keydown', (e) => {
   if (!gameRunning) return;
   if (e.key >= '1' && e.key <= '4') {
@@ -171,7 +186,6 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// Мышь (ПК)
 canvas.addEventListener('mousemove', (e) => {
   const pos = fromIso(e.clientX, e.clientY);
   pointerX = pos.x;
@@ -195,7 +209,6 @@ canvas.addEventListener('mousedown', (e) => {
   if (pos.inside) tryDeploySelectedCard(pos.x, pos.y);
 });
 
-// Сенсорное управление (Телефон / Планшет)
 canvas.addEventListener('touchstart', (e) => {
   e.preventDefault();
   if (e.touches.length === 0) return;
@@ -228,21 +241,31 @@ canvas.addEventListener('touchend', (e) => {
 
 // ================= ПЛАВНАЯ ИНТЕРПОЛЯЦИЯ НА СТОРОНЕ КЛИЕНТА (60 FPS) =================
 function applyClientState(st) {
-  // Обновляем сетку только для изменившихся клеток
-  if (st.grid && st.grid.length === ROWS) {
+  // Распаковка сжатой строки сетки (с зеркальным поворотом арены на 180° для клиента)
+  if (typeof st.g === 'string' && st.g.length === ROWS * COLS) {
+    const str = st.g;
+    const total = ROWS * COLS;
+    for (let r = 0; r < ROWS; r++) {
+      const rowArr = grid[r];
+      const baseIdx = total - 1 - r * COLS;
+      for (let c = 0; c < COLS; c++) {
+        const val = str.charCodeAt(baseIdx - c) === 49 ? 1 : 2; // '1' -> 1, '2' -> 2
+        if (rowArr[c] !== val) {
+          rowArr[c] = val;
+        }
+      }
+    }
+  } else if (st.grid && st.grid.length === ROWS) {
     for (let r = 0; r < ROWS; r++) {
       const srcRow = st.grid[ROWS - 1 - r];
       if (!srcRow) continue;
       for (let c = 0; c < COLS; c++) {
         const val = srcRow[COLS - 1 - c];
-        if (grid[r][c] !== val) {
-          grid[r][c] = val;
-        }
+        if (grid[r][c] !== val) grid[r][c] = val;
       }
     }
   }
 
-  // Сохраняем текущие экранные координаты существующих сущностей для плавного сглаживания
   const prevMap = new Map();
   for (const e of entities) {
     if (e.id !== undefined) prevMap.set(e.id, e);
@@ -283,7 +306,6 @@ function applyClientState(st) {
     };
   });
 
-  // Снаряды тоже получают целевые координаты и вектор скорости для 60 FPS движения
   projectiles = st.projectiles.map((p, idx) => {
     const targetX = p.x !== undefined ? W - p.x : undefined;
     const targetY = p.y !== undefined ? H - p.y : undefined;
@@ -323,16 +345,23 @@ function applyClientState(st) {
 }
 
 function updateClientInterpolation(dt) {
-  const blend = 1 - Math.exp(-22 * dt);
+  const blend = 1 - Math.exp(-24 * dt);
 
   for (const e of entities) {
     if (e.targetX === undefined) continue;
+    const spec = CARDS[e.cardId];
+
     // Экстраполируем целевую точку по скорости и мягко подтягиваем к ней текущую позицию
     e.targetX = clamp(e.targetX + (e.vx || 0) * dt, 0, W);
     e.targetY = clamp(e.targetY + (e.vy || 0) * dt, 0, H);
 
     e.x += (e.targetX - e.x) * blend;
     e.y += (e.targetY - e.y) * blend;
+
+    // Для Тележки докручиваем целевой угол пушек локально и плавно интерполируем по кратчайшей дуге
+    if (spec && spec.type === 'building_cart' && e.targetAngle !== undefined) {
+      e.targetAngle += (spec.rotSpeed || Math.PI) * dt;
+    }
 
     if (e.targetAngle !== undefined) {
       let diff = e.targetAngle - (e.angle || 0);
@@ -382,9 +411,10 @@ function gameLoop(now) {
       netTimer += dt;
       if (netTimer >= 0.04) {
         netTimer = 0;
+        // Отправляем сжатую строку сетки вместо огромного 2D-массива
         sendNet({
           type: 'STATE',
-          state: { grid, entities, projectiles, gameTime, isOvertime }
+          state: { g: encodeGrid(grid), entities, projectiles, gameTime, isOvertime }
         });
       }
     }
@@ -609,7 +639,6 @@ function renderArena(dt) {
     let iconY = drawY - (e.flying ? 0 : 5 * sc);
 
     if (e.isBuilding && !e.pushable) {
-      // Мономёт 4x4: рисуем строго по сетке getFootprintBounds, дуло в геометрическом центре (c0+2, r0+2)
       const b = getFootprintBounds(e.x, e.y, e.footprint);
       const p1 = toIso(b.c0 * CELL + 2, b.r0 * CELL + 2);
       const p2 = toIso((b.c1 + 1) * CELL - 2, b.r0 * CELL + 2);
@@ -643,7 +672,6 @@ function renderArena(dt) {
       iconX = centerIso.x;
       iconY = centerIso.y - wallH;
 
-      // Отметка геометрического центра (ствола мортиры)
       ctx.beginPath();
       ctx.arc(iconX, iconY, 6 * sc, 0, Math.PI * 2);
       ctx.fillStyle = '#1e272e';
@@ -718,10 +746,38 @@ function renderArena(dt) {
       ctx.textBaseline = 'middle';
       ctx.fillText('🚀', iso.x, iso.y - 10 * sc);
     } else if (p.type === 'spike') {
+      // Острый шипик, ориентированный строго по вектору полёта
+      const ang = Math.atan2(p.vy || 0, p.vx || 1);
+      ctx.save();
+      ctx.translate(iso.x, iso.y - 5 * sc);
+      ctx.rotate(ang);
       ctx.beginPath();
-      ctx.arc(iso.x, iso.y - 5 * sc, 3.5 * sc, 0, Math.PI * 2);
+      ctx.moveTo(8 * sc, 0);
+      ctx.lineTo(-5 * sc, -3.2 * sc);
+      ctx.lineTo(-2.5 * sc, 0);
+      ctx.lineTo(-5 * sc, 3.2 * sc);
+      ctx.closePath();
       ctx.fillStyle = '#ffa502';
       ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.restore();
+    } else if (p.type === 'fireball') {
+      // Огненный шар Пиромеханики (прямолинейный снаряд без самонаводки)
+      const fbR = 7 * sc;
+      ctx.beginPath();
+      ctx.arc(iso.x, iso.y + 8 * sc, fbR * 0.8, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(iso.x, iso.y - 12 * sc, fbR, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff6b00';
+      ctx.fill();
+      ctx.strokeStyle = '#ffeaa7';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     } else if (p.type === 'homing_arrow') {
       ctx.beginPath();
       ctx.arc(iso.x, iso.y - 6 * sc, 4 * sc, 0, Math.PI * 2);
@@ -745,7 +801,7 @@ function renderArena(dt) {
     }
   });
 
-  // 6. Обновляем DOM-счёт и таймер только при изменении значений
+  // 6. Обновляем DOM-счёт и таймер только при изменении
   const { blueExact } = calcExactScore();
   const bluePct = Math.round(blueExact);
   if (bluePct !== lastRenderedBluePct) {
