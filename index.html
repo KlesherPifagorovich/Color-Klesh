@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://w3.org viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎨</text></svg>">
   <script>
     const mqttScript = document.createElement('script');
-    mqttScript.src = 'https://' + 'unpkg.com/' + 'mqtt' + '/dist/mqtt.min.js';
+    mqttScript.src = 'https://' + 'unpkg.com' + 'mqtt' + '/dist/mqtt.min.js';
     document.head.appendChild(mqttScript);
   </script>
   <style>
@@ -233,6 +233,12 @@
       font-size: 13px;
       font-weight: 700;
       gap: 6px;
+    }
+
+    .hud-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
     }
 
     .timer-badge {
@@ -529,7 +535,10 @@
         <span id="bluePctText" style="color:#70a1ff;">Синие: 50%</span>
         <span id="timerText" class="timer-badge">3:00</span>
         <span id="redPctText" style="color:#ff6b81;">Красные: 50%</span>
-        <button class="fs-btn" title="Во весь экран" onclick="toggleFullscreen()">⛶</button>
+        <div class="hud-actions">
+          <button class="fs-btn" title="Во весь экран" onclick="toggleFullscreen()">⛶</button>
+          <button id="botExitBtn" class="fs-btn" style="display:none; border-color:#ff4757; color:#ff6b81;" title="Выйти из тренировки" onclick="leaveMatchToMenu()">✕</button>
+        </div>
       </div>
       <div class="score-bar">
         <div id="scoreFill" class="score-fill"></div>
