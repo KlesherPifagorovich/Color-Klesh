@@ -20,20 +20,23 @@ const CARDS = {
   minions: {
     id: 'minions', name: 'Армия миньонов', cost: 3, icon: '👾', type: 'unit_swarm',
     footprint: 3,
-    desc: '15 миньонов сразу строем в 3 волны, идут на врагов и красят пол',
+    desc: '15 миньонов появляются кучно и разбегаются в стороны, идут на врагов',
     hp: BASE_MINION_HP, dmg: Math.round(BASE_MINION_HP * 0.225),
-    speed: 4.5 * CELL, range: 1.3 * CELL, atkSpeed: 2.0, radius: 0.45 * CELL, flying: false
+    speed: 4.5 * CELL, range: 1.3 * CELL, atkSpeed: 2.0,
+    radius: 0.85 * CELL, // Увеличенный хитбокс расталкивает миньонов при спавне
+    flying: false
   },
   wrap: {
     id: 'wrap', name: 'Обёртка', cost: 3, icon: '🌯', type: 'spell_shield',
     footprint: 0,
-    desc: 'Щит (прочность как у Тележки) в радиусе 5.5 клеток, обновляется',
-    shieldHp: BASE_CART_HP, radiusCells: 5.5
+    desc: 'Щит (~0.65 от HP Тележки) в радиусе 5.5 клеток, обновляется',
+    shieldHp: Math.round(BASE_CART_HP * 0.65), // 1950 HP (нерф в ~1.5 раза)
+    radiusCells: 5.5
   },
   monomet: {
     id: 'monomet', name: 'Мономёт', cost: 3, icon: '🔫', type: 'building_mortar',
     footprint: 4,
-    desc: 'Стреляет навесом на 20 клеток, x4 урон по воздуху и волна краски',
+    desc: 'Стреляет навесом из центра на 20 клеток, x4 урон по воздуху и волна краски',
     hp: Math.round(BASE_CART_HP * 1.55), dmg: 420, airMult: 4,
     rangeCells: 20, atkSpeed: 0.35, lifeTime: 35
   },
@@ -81,6 +84,19 @@ let myDeck = [];
 let myReady = false;
 let oppReady = false;
 
+// Состояние реванша в конце матча
+let myRematchReady = false;
+let oppRematchReady = false;
+let oppLeftMatch = false;
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen().catch(() => {});
+  }
+}
+
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
@@ -99,6 +115,14 @@ function sendNet(payload) {
     payload.sender = myClientId;
     client.publish(roomTopic, JSON.stringify(payload));
   }
+}
+
+function resetLobbyUI() {
+  document.getElementById('createBtn').disabled = false;
+  document.getElementById('joinBtn').disabled = false;
+  document.getElementById('hostInfo').style.display = 'none';
+  document.getElementById('connError').innerText = '';
+  document.getElementById('joinCodeInput').value = '';
 }
 
 function startBotMatch() {
@@ -166,9 +190,14 @@ function connectBroker(code, asHost) {
       showEmotePopup(data.emoji, true);
     } else if (data.type === 'GAME_OVER' && !isHost) {
       showGameOver(data.bluePct, data.redPct);
-    } else if (data.type === 'REMATCH') {
+    } else if (data.type === 'REMATCH_READY') {
+      oppRematchReady = true;
+      checkBothRematch();
+    } else if (data.type === 'REMATCH_START' && !isHost) {
       initDraft();
       showScreen('draftScreen');
+    } else if (data.type === 'PLAYER_LEFT') {
+      handleOpponentLeft();
     }
   });
 
@@ -253,10 +282,60 @@ function checkBothReady() {
   }
 }
 
-function backToDraft() {
-  sendNet({ type: 'REMATCH' });
-  initDraft();
-  showScreen('draftScreen');
+// ================= КОНЕЦ МАТЧА: РЕВАНШ И ВЫХОД =================
+function requestRematch() {
+  if (oppLeftMatch) return;
+  if (isBotMode) {
+    initDraft();
+    showScreen('draftScreen');
+    return;
+  }
+  myRematchReady = true;
+  const btn = document.getElementById('rematchBtn');
+  btn.disabled = true;
+  btn.innerText = '⏳ Ожидание второго игрока...';
+  document.getElementById('endStatusText').innerText = 'Ожидание второго игрока...';
+  sendNet({ type: 'REMATCH_READY' });
+  checkBothRematch();
+}
+
+function checkBothRematch() {
+  if (myRematchReady && oppRematchReady) {
+    if (isHost) {
+      sendNet({ type: 'REMATCH_START' });
+      initDraft();
+      showScreen('draftScreen');
+    }
+  } else if (oppRematchReady && !myRematchReady) {
+    document.getElementById('endStatusText').innerText = 'Соперник хочет сыграть ещё!';
+  }
+}
+
+function handleOpponentLeft() {
+  oppLeftMatch = true;
+  myRematchReady = false;
+  oppRematchReady = false;
+  const rematchBtn = document.getElementById('rematchBtn');
+  rematchBtn.style.display = 'none';
+  rematchBtn.disabled = false;
+  document.getElementById('endStatusText').innerText = 'Соперник покинул игру';
+}
+
+function leaveMatch() {
+  if (!isBotMode) {
+    sendNet({ type: 'PLAYER_LEFT' });
+    if (client) {
+      try { client.end(true); } catch (e) {}
+      client = null;
+    }
+  }
+  gameRunning = false;
+  isBotMode = false;
+  myRematchReady = false;
+  oppRematchReady = false;
+  oppLeftMatch = false;
+  resetLobbyUI();
+  showScreen('lobbyScreen');
 }
 
 function sendEmote(emoji) {
@@ -269,7 +348,7 @@ function showEmotePopup(emoji, isOpponent) {
   const div = document.createElement('div');
   div.className = 'emote-popup';
   div.innerText = emoji;
-  div.style.top = isOpponent ? '60px' : '580px';
+  div.style.top = isOpponent ? '12%' : '78%';
   wrap.appendChild(div);
   setTimeout(() => div.remove(), 2200);
 }
