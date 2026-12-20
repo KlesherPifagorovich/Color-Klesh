@@ -43,23 +43,19 @@ function updateBotAI(dt) {
   if (botThinkTimer > 0) return;
   botThinkTimer = 0.7 + Math.random() * 1.1;
 
-  // Выбираем доступные по эликсиру карты
   const playableIndices = botHand
     .map((cid, idx) => ({ cid, idx, cost: CARDS[cid].cost }))
     .filter(item => item.cost <= botElixir);
 
   if (playableIndices.length === 0) return;
-  // Копим хотя бы до 4 эликсира, если на поле нет угроз
   if (botElixir < 4 && Math.random() < 0.65) return;
 
   const pick = playableIndices[Math.floor(Math.random() * playableIndices.length)];
   const card = CARDS[pick.cid];
 
-  // Ищем подходящую точку для спавна бота (команда 2 — верхняя часть поля)
   for (let attempt = 0; attempt < 25; attempt++) {
     let rx, ry;
     if (card.type === 'spell_shield') {
-      // Щит кидаем на своих юнитов
       const allies = entities.filter(e => e.team === 2);
       if (allies.length === 0) return;
       const targetAlly = allies[Math.floor(Math.random() * allies.length)];
@@ -160,6 +156,7 @@ function handlePlayCard(team, cardId, x, y) {
   if (!canPlaceCard(team, cardId, x, y)) return false;
   const c = CARDS[cardId];
 
+  // Точный геометрический центр площадки (для Мономёта 4x4 это строго центр 4x4 клеток)
   let spawnX = x, spawnY = y;
   if (c.footprint > 0) {
     const { c0, r0 } = getFootprintBounds(x, y, c.footprint);
@@ -168,9 +165,13 @@ function handlePlayCard(team, cardId, x, y) {
   }
 
   const onEnemyHalf = (team === 1 && spawnY < H / 2) || (team === 2 && spawnY >= H / 2);
-  let dirY = team === 1 ? -1 : 1;
-  if (onEnemyHalf) dirY = -dirY;
-  const forwardAngle = dirY === -1 ? -Math.PI / 2 : Math.PI / 2;
+  const baseDirY = team === 1 ? -1 : 1;
+
+  // Базовая инверсия при спавне на вражеской половине (работает для Мономёта и Ракет)
+  const invertedDirY = onEnemyHalf ? -baseDirY : baseDirY;
+
+  // ИСКЛЮЧЕНИЕ: войска и Тележка всегда едут вперёд (к вражескому краю), даже если поставлены на вражеской стороне
+  const unitForwardAngle = baseDirY === -1 ? -Math.PI / 2 : Math.PI / 2;
 
   if (c.type === 'building_cart') {
     entities.push({
@@ -179,23 +180,25 @@ function handlePlayCard(team, cardId, x, y) {
       isBuilding: true, pushable: true, footprint: 3, radius: 1.45 * CELL, flying: false,
       vx: 0, vy: 0,
       slideDistLeft: H * 0.50,
-      slideDirY: dirY,
-      angle: forwardAngle,
+      slideDirY: baseDirY, // Всегда вперёд, без разворота на вражеской половине
+      angle: unitForwardAngle,
       rotAccum: 0
     });
   } else if (c.type === 'unit_swarm') {
+    // 15 миньонов спавнятся компактно внутри площадки 3x3 (влезают в радиус Обёртки),
+    // а затем из-за больших хитбоксов сразу расталкивают друг друга в стороны
     for (let w = 0; w < 3; w++) {
-      const rowOffset = (w - 1) * 0.85 * CELL * (-dirY);
+      const rowOffset = (w - 1) * 0.75 * CELL * (-baseDirY);
       for (let k = 0; k < 5; k++) {
-        const spreadW = ((k / 4) - 0.5) * 8.0 * CELL + (Math.random() - 0.5) * 1.4 * CELL;
-        const spreadH = (Math.random() - 0.5) * 0.5 * CELL;
+        const spreadW = ((k / 4) - 0.5) * 2.2 * CELL + (Math.random() - 0.5) * 0.25 * CELL;
+        const spreadH = (Math.random() - 0.5) * 0.25 * CELL;
         const mx = clamp(spawnX + spreadW, c.radius + 2, W - c.radius - 2);
         const my = clamp(spawnY + rowOffset + spreadH, c.radius + 2, H - c.radius - 2);
         entities.push({
           id: Math.random(), team, cardId, x: mx, y: my,
           hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
           isBuilding: false, radius: c.radius, flying: false,
-          angle: forwardAngle + (Math.random() - 0.5) * 0.4,
+          angle: unitForwardAngle + (Math.random() - 0.5) * 0.35,
           wanderTimer: 0.8 + Math.random() * 1.2, atkCd: 0.2
         });
       }
@@ -214,14 +217,14 @@ function handlePlayCard(team, cardId, x, y) {
       id: Math.random(), team, cardId, x: spawnX, y: spawnY,
       hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
       isBuilding: true, pushable: false, footprint: 4, radius: 2 * CELL, flying: false,
-      dirY, atkCd: 1.2, lifeTime: c.lifeTime
+      dirY: invertedDirY, atkCd: 1.2, lifeTime: c.lifeTime
     });
   } else if (c.type === 'unit' || c.type === 'unit_dragon') {
     entities.push({
       id: Math.random(), team, cardId, x: spawnX, y: spawnY,
       hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
       isBuilding: false, radius: c.radius, flying: c.flying,
-      angle: forwardAngle + (Math.random() - 0.5) * 0.4,
+      angle: unitForwardAngle + (Math.random() - 0.5) * 0.4,
       wanderTimer: 1.0 + Math.random() * 1.4,
       atkCd: c.firstShotDelay || 0.3
     });
@@ -238,14 +241,15 @@ function handlePlayCard(team, cardId, x, y) {
       lastCol: -1, lastRow: -1, hitCooldowns: {}
     });
   } else if (c.type === 'spell_rockets') {
+    // Разворот траектории при запуске с вражеской стороны поля
     const { c0, r0, r1 } = getFootprintBounds(spawnX, spawnY, 5);
     const leftX = (c0 - 0.5) * CELL;
     const centerX = (c0 + 2.5) * CELL;
     const rightX = (c0 + 5.5) * CELL;
 
-    const yFront = team === 1 ? ((r0 + 0.5) * CELL) : ((r1 + 0.5) * CELL);
-    const yBack = team === 1 ? ((r1 + 0.5) * CELL) : ((r0 + 0.5) * CELL);
-    const rocketDirY = team === 1 ? -1 : 1;
+    const rocketDirY = invertedDirY;
+    const yFront = rocketDirY === -1 ? ((r0 + 0.5) * CELL) : ((r1 + 0.5) * CELL);
+    const yBack = rocketDirY === -1 ? ((r1 + 0.5) * CELL) : ((r0 + 0.5) * CELL);
 
     const rocketsData = [
       { x: centerX, y: yFront },
@@ -262,7 +266,7 @@ function handlePlayCard(team, cardId, x, y) {
     });
   }
   return true;
-} // <-- Исправлена пропущенная закрывающая скобка
+}
 
 // ================= ОСНОВНОЙ ЦИКЛ СИМУЛЯЦИИ ХОСТА =================
 function updateHost(dt) {
@@ -286,6 +290,7 @@ function updateHost(dt) {
     const spec = CARDS[e.cardId];
     if (e.atkCd > 0) e.atkCd -= dt;
 
+    // 1. ТЕЛЕЖКА (без покраски поля при движении — красят только её выстрелы)
     if (spec.type === 'building_cart') {
       if (e.slideDistLeft > 0) {
         const speed = Math.max(25, e.slideDistLeft * 3.8);
@@ -305,10 +310,6 @@ function updateHost(dt) {
       if (e.y < e.radius) { e.y = e.radius; e.vy = Math.abs(e.vy); e.slideDirY = 1; }
       if (e.y > H - e.radius) { e.y = H - e.radius; e.vy = -Math.abs(e.vy); e.slideDirY = -1; }
 
-      if (Math.hypot(e.vx, e.vy) > 15) {
-        paintRadius(e.x, e.y, 1.4, e.team);
-      }
-
       const dAng = spec.rotSpeed * dt;
       e.angle += dAng;
       e.rotAccum += dAng;
@@ -327,6 +328,7 @@ function updateHost(dt) {
         });
       }
     }
+    // 2. МОНОМЁТ (стреляет строго из геометрического центра здания 4x4)
     else if (spec.type === 'building_mortar') {
       e.hp -= (spec.hp / spec.lifeTime) * dt;
       if (e.hp <= 0) { entities.splice(i, 1); continue; }
@@ -340,11 +342,8 @@ function updateHost(dt) {
         });
       }
     }
+    // 3. ПОДВИЖНЫЕ ЮНИТЫ (без покраски пола при ходьбе)
     else {
-      if (!e.flying) {
-        paintCell(Math.floor(e.x / CELL), Math.floor(e.y / CELL), e.team);
-      }
-
       const target = findNearestEnemy(e, 9999);
       if (target) {
         const dist = Math.hypot(target.x - e.x, target.y - e.y);
@@ -395,7 +394,10 @@ function updateHost(dt) {
     }
   }
 
+  // Несколько итераций коллизий в кадре, чтобы миньоны с большими хитбоксами плавно и быстро разбегались из кучи
   resolveCollisions();
+  resolveCollisions();
+
   updateProjectiles(dt);
   updateWaves(dt);
 
@@ -449,10 +451,11 @@ function resolveCollisions() {
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
       const minDist = a.radius + b.radius;
-      if (dist < minDist && dist > 0.001) {
-        const overlap = minDist - dist;
-        const nx = dx / dist;
-        const ny = dy / dist;
+      if (dist < minDist) {
+        const safeDist = dist > 0.001 ? dist : 0.01;
+        const overlap = minDist - safeDist;
+        const nx = dist > 0.001 ? dx / safeDist : Math.cos(Math.random() * Math.PI * 2);
+        const ny = dist > 0.001 ? dy / safeDist : Math.sin(Math.random() * Math.PI * 2);
 
         if (a.pushable && b.pushable) {
           a.x = clamp(a.x - nx * overlap * 0.5, a.radius, W - a.radius);
