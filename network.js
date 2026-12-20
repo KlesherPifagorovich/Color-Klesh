@@ -54,6 +54,60 @@ const EMOTES = {
       <path d="M16 42 Q22 54 32 54 Q42 54 48 42" stroke="#6c5ce7" stroke-width="3" fill="none" stroke-linecap="round"/>
     </svg>`
   },
+  'tigrets': {
+    id: 'tigrets',
+    label: 'Тигрец',
+    svg: `<svg viewBox="0 0 64 64" width="38" height="38">
+      <!-- Яркое розово-красное сердечко -->
+      <path d="M32 61 C12 48 5 36 5 25 C5 16 12 11 20 11 C25 11 29 14 32 18 C35 14 39 11 44 11 C52 11 59 16 59 25 C59 36 52 48 32 61 Z" fill="#ff3f6c" stroke="#fff" stroke-width="2.5"/>
+      <!-- Белый единорожек / пони с фиолетово-розовой кудрявой гривой -->
+      <polygon points="32,12 29,21 35,21" fill="#ffeaa7" stroke="#e1b12c" stroke-width="1"/>
+      <polygon points="21,22 18,15 25,19" fill="#ffffff" stroke="#b2bec3" stroke-width="1"/>
+      <polygon points="43,22 46,15 39,19" fill="#ffffff" stroke="#b2bec3" stroke-width="1"/>
+      <!-- Кудряшки гривы -->
+      <circle cx="24" cy="21" r="5" fill="#d980fa"/>
+      <circle cx="32" cy="19" r="5.5" fill="#fda7df"/>
+      <circle cx="40" cy="21" r="5" fill="#be2edd"/>
+      <circle cx="20" cy="28" r="4" fill="#fda7df"/>
+      <circle cx="44" cy="28" r="4" fill="#d980fa"/>
+      <!-- Голова пони -->
+      <ellipse cx="32" cy="30" rx="11" ry="9.5" fill="#ffffff" stroke="#dfe6e9" stroke-width="1"/>
+      <!-- Большие зелёно-чёрные глаза -->
+      <ellipse cx="27.5" cy="30" rx="3" ry="3.8" fill="#1e272e"/>
+      <circle cx="27.5" cy="30.5" r="2.2" fill="#2ed573"/>
+      <circle cx="26.8" cy="28.8" r="1.1" fill="#fff"/>
+      <ellipse cx="36.5" cy="30" rx="3" ry="3.8" fill="#1e272e"/>
+      <circle cx="36.5" cy="30.5" r="2.2" fill="#2ed573"/>
+      <circle cx="35.8" cy="28.8" r="1.1" fill="#fff"/>
+      <!-- Улыбка и румянец -->
+      <path d="M29.5 34.5 Q32 37 34.5 34.5" stroke="#ff4757" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+      <!-- Поднятые вверх передние копытца -->
+      <rect x="17" y="34" width="6" height="10" rx="3" fill="#ffffff" stroke="#b2bec3" stroke-width="1" transform="rotate(-18 20 39)"/>
+      <rect x="41" y="34" width="6" height="10" rx="3" fill="#ffffff" stroke="#b2bec3" stroke-width="1" transform="rotate(18 44 39)"/>
+      <!-- Крупная чёткая надпись «Тигрец» сверху с обводкой -->
+      <text x="32" y="11" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="13.5" fill="#ffeaa7" stroke="#1e272e" stroke-width="3" paint-order="stroke">Тигрец</text>
+    </svg>`
+  },
+  'cry': {
+    id: 'cry',
+    label: 'Плач',
+    svg: `<svg viewBox="0 0 64 64" width="38" height="38">
+      <circle cx="32" cy="32" r="28" fill="#f6b93b" stroke="#fff" stroke-width="3"/>
+      <!-- Потоки слёз из глаз -->
+      <path d="M18 32 L14 55 L23 55 L23 32 Z" fill="#00a8ff" opacity="0.88"/>
+      <path d="M41 32 L41 55 L50 55 L46 32 Z" fill="#00a8ff" opacity="0.88"/>
+      <!-- Дрожащие грустные брови -->
+      <path d="M13 24 Q18 19 25 22" stroke="#1e272e" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+      <path d="M51 24 Q46 19 39 22" stroke="#1e272e" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+      <!-- Глаза -->
+      <ellipse cx="20.5" cy="29.5" rx="4.2" ry="3.5" fill="#fff"/>
+      <circle cx="20.5" cy="30" r="2" fill="#1e272e"/>
+      <ellipse cx="43.5" cy="29.5" rx="4.2" ry="3.5" fill="#fff"/>
+      <circle cx="43.5" cy="30" r="2" fill="#1e272e"/>
+      <!-- Дрожащий грустный рот -->
+      <path d="M22 47 Q27 40 32 43 Q37 40 42 47" stroke="#1e272e" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+    </svg>`
+  },
   'rage': {
     id: 'rage',
     label: 'Злость',
@@ -76,10 +130,10 @@ const CARDS = {
   cart: {
     id: 'cart', name: 'Тележка', cost: 2, icon: '🛒', type: 'building_cart',
     footprint: 3, mass: 10,
-    desc: 'Рывок вперёд и торможение 6 сек, 2 пушки с шипами (135 урона)',
+    desc: 'Мощный рывок на 50% поля и плавное торможение 6 сек, 2 пушки',
     hp: BASE_CART_HP, dmg: 135, rotSpeed: Math.PI,
     shootStep: Math.PI / 8,
-    initialSpeed: 13.5 * CELL,
+    slideDist: H * 0.50,
     moveDuration: 6.0
   },
   minions: {
@@ -93,53 +147,54 @@ const CARDS = {
   wrap: {
     id: 'wrap', name: 'Обёртка', cost: 3, icon: '🌯', type: 'spell_shield',
     footprint: 0,
-    desc: 'Щит (65% HP Тележки) в радиусе 5.5 кл, только на союзников',
-    shieldHp: Math.round(BASE_CART_HP * 0.65), radiusCells: 5.5
+    desc: 'Щит 1950 HP (делится между одинаковыми юнитами в радиусе 5.5 кл)',
+    shieldHp: 1950, radiusCells: 5.5
   },
   monomet: {
     id: 'monomet', name: 'Мономёт', cost: 3, icon: '🔫', type: 'building_mortar',
     footprint: 4, mass: Infinity, canHitAir: true,
-    desc: 'Мортира 4×4: бьёт на 20 кл, x4 по воздуху и урон волной краски',
-    hp: Math.round(BASE_CART_HP * 1.55), dmg: 420, airMult: 4,
+    desc: 'Мортира 4×4: 1000 урона по земле и воздуху с волной краски',
+    hp: Math.round(BASE_CART_HP * 1.55), dmg: 1000, airMult: 1,
     rangeCells: 20, atkSpeed: 0.35
   },
   cupid: {
     id: 'cupid', name: 'Купидон', cost: 3, icon: '💘', type: 'unit',
     footprint: 3, mass: 2, canHitAir: true,
-    desc: 'Наземный стрелок: самонаводящиеся стрелы, x1.5 урона по воздуху',
+    desc: 'Наземный стрелок: 500 урона (750 по воздуху), скорость 0.95/с',
     hp: Math.round(BASE_CART_HP * 1.1),
-    dmg: Math.round(BASE_CART_HP * 1.1 * 0.21),
-    airMult: 1.5, speed: 5 * CELL, range: 8 * CELL, atkSpeed: 1.0,
+    dmg: 500,
+    airMult: 1.5, speed: 5 * CELL, range: 8 * CELL, atkSpeed: 0.95,
     firstShotDelay: 1.0, radius: 0.7 * CELL, flying: false
   },
   saw: {
     id: 'saw', name: 'Пила', cost: 3, icon: '⚙️', type: 'spell_saw',
     footprint: 3,
-    desc: 'Пила 3×3: красит круг диаметром 3 клетки и рикошетит в тыл',
+    desc: 'Пила 3×3: угол зависит от сдвига от центра (до 30° к краю)',
     hp: Math.round(BASE_CART_HP * 1.2),
     paintCost: 50, speed: 27 * CELL, radius: 1.5 * CELL
   },
   pyro: {
     id: 'pyro', name: 'Пиромеханика', cost: 5, icon: '🐉', type: 'unit_dragon',
     footprint: 3, mass: 4, canHitAir: true,
-    desc: 'Меха-дракон: пускает огненные шары по прямой, сплэш 2.5 кл',
-    hp: Math.round(BASE_CART_HP * 1.55),
-    dmg: Math.round(BASE_MINION_HP * 0.92),
-    speed: 4.1 * CELL, range: 10 * CELL, atkSpeed: 1.0, splashCells: 2.5,
+    desc: 'Меха-дракон (3500 HP): огненные шары по 420 урона, сплэш 2.5 кл',
+    hp: 3500,
+    dmg: 420,
+    speed: 4.1 * CELL, range: 10 * CELL, atkSpeed: 0.95, splashCells: 2.5,
     fireballSpeed: 15 * CELL,
     radius: 1.2 * CELL, flying: true
   },
   rockets: {
     id: 'rockets', name: 'Три ракеты', cost: 2, icon: '🚀', type: 'spell_rockets',
     footprint: 5,
-    desc: '3 сверхбыстрые ракеты: летят над своими, бьют x11 от миньона',
-    dmg: BASE_MINION_HP * 11, speed: 24 * CELL, splashCells: 2.5
+    desc: '3 быстрые ракеты: бьют по земле и воздуху (1500 урона каждая)',
+    dmg: 1500, speed: 24 * CELL, splashCells: 2.5
   }
 };
 
 // ================= СЕТЕВОЙ СЛОЙ (MQTT) И БОТ =================
 let client = null;
 let roomTopic = '';
+let currentRoomCode = '';
 let isHost = false;
 let isBotMode = false;
 let myTeam = 1;
@@ -164,6 +219,46 @@ function generateCode() {
   let res = '';
   for (let i = 0; i < 4; i++) res += chars[Math.floor(Math.random() * chars.length)];
   return res;
+}
+
+function copyRoomCode() {
+  const codeEl = document.getElementById('roomCodeDisplay');
+  const code = currentRoomCode || (codeEl ? codeEl.innerText.trim() : '');
+  if (!code || code === '----') return;
+
+  const showCopiedHint = () => {
+    const hintEl = document.getElementById('copyCodeHint');
+    if (!hintEl) return;
+    hintEl.innerText = '✅ Код скопирован!';
+    hintEl.style.color = '#2ed573';
+    clearTimeout(hintEl._timer);
+    hintEl._timer = setTimeout(() => {
+      hintEl.innerText = 'Нажми на код, чтобы скопировать';
+      hintEl.style.color = '#a4b0be';
+    }, 1500);
+  };
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(code).then(showCopiedHint).catch(() => {
+      fallbackCopyText(code, showCopiedHint);
+    });
+  } else {
+    fallbackCopyText(code, showCopiedHint);
+  }
+}
+
+function fallbackCopyText(text, onSuccess) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  try {
+    if (document.execCommand('copy') && onSuccess) onSuccess();
+  } catch (e) {}
+  document.body.removeChild(ta);
 }
 
 function sendNet(payload) {
@@ -199,6 +294,7 @@ function connectBroker(code, asHost) {
   isBotMode = false;
   isHost = asHost;
   myTeam = asHost ? 1 : 2;
+  currentRoomCode = code;
   roomTopic = 'colorclash1v1/room/' + code;
   roomPhase = 'lobby';
   oppLeftMatch = false;
@@ -299,16 +395,23 @@ function connectBroker(code, asHost) {
     }
   });
 
-  // Если брокер разорвал соединение во время матча/драфта у клиента — завершаем бой
   client.on('close', () => {
-    if (!isBotMode && !isHost && (roomPhase === 'playing' || roomPhase === 'draft')) {
-      handleOpponentLeft(true);
+    if (!isBotMode && (roomPhase === 'playing' || roomPhase === 'draft')) {
+      if (isHost) {
+        stopHostDueToDisconnect();
+      } else {
+        handleOpponentLeft(true);
+      }
     }
   });
 
   client.on('offline', () => {
-    if (!isBotMode && !isHost && (roomPhase === 'playing' || roomPhase === 'draft')) {
-      handleOpponentLeft(true);
+    if (!isBotMode && (roomPhase === 'playing' || roomPhase === 'draft')) {
+      if (isHost) {
+        stopHostDueToDisconnect();
+      } else {
+        handleOpponentLeft(true);
+      }
     }
   });
 
@@ -319,6 +422,7 @@ function connectBroker(code, asHost) {
 
 function createRoom() {
   const code = generateCode();
+  currentRoomCode = code;
   document.getElementById('createBtn').disabled = true;
   document.getElementById('hostInfo').style.display = 'block';
   document.getElementById('roomCodeDisplay').innerText = code;
@@ -395,6 +499,22 @@ function checkBothReady() {
 }
 
 // ================= КОНЕЦ МАТЧА И ОТКЛЮЧЕНИЕ ХОСТА / СОПЕРНИКА =================
+function stopHostDueToDisconnect() {
+  if (roomPhase === 'ended' || roomPhase === 'idle') return;
+  gameRunning = false;
+  roomPhase = 'ended';
+  oppLeftMatch = true;
+  if (typeof closeEmoteMenu === 'function') closeEmoteMenu();
+  resetEndScreenUI();
+  showScreen('endScreen');
+  const title = document.getElementById('winnerTitle');
+  title.innerText = '🚪 Вы покинули игру';
+  title.style.color = '#ff6b81';
+  const { blueExact } = calcExactScore();
+  const bluePct = Math.round(blueExact);
+  document.getElementById('finalScoreText').innerText = `Синие: ${bluePct}% — Красные: ${100 - bluePct}%`;
+}
+
 function handleOpponentLeft(wasHost = false) {
   if (oppLeftMatch) return;
   oppLeftMatch = true;
@@ -497,6 +617,7 @@ function leaveMatchToMenu() {
   isHost = false;
   oppLeftMatch = false;
   roomTopic = '';
+  currentRoomCode = '';
 
   const createBtn = document.getElementById('createBtn');
   const joinBtn = document.getElementById('joinBtn');
@@ -509,10 +630,25 @@ function leaveMatchToMenu() {
   showScreen('lobbyScreen');
 }
 
-// Уведомляем соперника при закрытии/перезагрузке вкладки
-window.addEventListener('beforeunload', () => {
-  if (!isBotMode && client && client.connected && roomTopic && roomPhase !== 'idle') {
+// Защита от зависания при возврате во вкладку (visibilitychange) и реальном закрытии страницы (pagehide)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (roomPhase === 'ended' || oppLeftMatch) {
+      gameRunning = false;
+    } else if (!isHost && !isBotMode && roomPhase === 'playing') {
+      // При возврате во вкладку клиента даём свежий буфер времени на получение пакета STATE
+      lastHostPacketTime = performance.now();
+    }
+  }
+});
+
+// pagehide с persisted === false срабатывает при реальном закрытии вкладки, а не при простом сворачивании
+window.addEventListener('pagehide', (e) => {
+  if (!e.persisted && !isBotMode && client && client.connected && roomTopic && roomPhase !== 'idle' && roomPhase !== 'ended') {
     sendNet({ type: 'PLAYER_LEFT' });
+    if (isHost) {
+      stopHostDueToDisconnect();
+    }
   }
 });
 
