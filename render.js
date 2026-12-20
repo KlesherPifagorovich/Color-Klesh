@@ -105,6 +105,7 @@ function startMatch() {
   lastRenderedBluePct = -1;
   lastRenderedTimerStr = '';
   lastRenderedOvertime = null;
+  lastHostPacketTime = performance.now();
 
   if (isBotMode) initBotAI();
 
@@ -241,7 +242,6 @@ canvas.addEventListener('touchend', (e) => {
 
 // ================= ПЛАВНАЯ ИНТЕРПОЛЯЦИЯ НА СТОРОНЕ КЛИЕНТА (60 FPS) =================
 function applyClientState(st) {
-  // Распаковка сжатой строки сетки (с зеркальным поворотом арены на 180° для клиента)
   if (typeof st.g === 'string' && st.g.length === ROWS * COLS) {
     const str = st.g;
     const total = ROWS * COLS;
@@ -249,7 +249,7 @@ function applyClientState(st) {
       const rowArr = grid[r];
       const baseIdx = total - 1 - r * COLS;
       for (let c = 0; c < COLS; c++) {
-        const val = str.charCodeAt(baseIdx - c) === 49 ? 1 : 2; // '1' -> 1, '2' -> 2
+        const val = str.charCodeAt(baseIdx - c) === 49 ? 1 : 2;
         if (rowArr[c] !== val) {
           rowArr[c] = val;
         }
@@ -278,10 +278,16 @@ function applyClientState(st) {
     const vx = e.vx !== undefined ? -e.vx : 0;
     const vy = e.vy !== undefined ? -e.vy : 0;
 
+    // Зеркалим точные границы площадки здания 4x4 для клиента
+    const clientC0 = e.c0 !== undefined ? (COLS - e.c0 - (e.footprint || 4)) : undefined;
+    const clientR0 = e.r0 !== undefined ? (ROWS - e.r0 - (e.footprint || 4)) : undefined;
+
     const prev = prevMap.get(e.id);
     if (prev && Math.hypot(targetX - prev.x, targetY - prev.y) < 120) {
       return {
         ...e,
+        c0: clientC0,
+        r0: clientR0,
         x: prev.x,
         y: prev.y,
         angle: prev.angle !== undefined ? prev.angle : targetAngle,
@@ -295,6 +301,8 @@ function applyClientState(st) {
 
     return {
       ...e,
+      c0: clientC0,
+      r0: clientR0,
       x: targetX,
       y: targetY,
       angle: targetAngle,
@@ -351,14 +359,19 @@ function updateClientInterpolation(dt) {
     if (e.targetX === undefined) continue;
     const spec = CARDS[e.cardId];
 
-    // Экстраполируем целевую точку по скорости и мягко подтягиваем к ней текущую позицию
+    // Неподвижные здания (Мономёт) не интерполируем сдвигом
+    if (e.isBuilding && !e.pushable) {
+      e.x = e.targetX;
+      e.y = e.targetY;
+      continue;
+    }
+
     e.targetX = clamp(e.targetX + (e.vx || 0) * dt, 0, W);
     e.targetY = clamp(e.targetY + (e.vy || 0) * dt, 0, H);
 
     e.x += (e.targetX - e.x) * blend;
     e.y += (e.targetY - e.y) * blend;
 
-    // Для Тележки докручиваем целевой угол пушек локально и плавно интерполируем по кратчайшей дуге
     if (spec && spec.type === 'building_cart' && e.targetAngle !== undefined) {
       e.targetAngle += (spec.rotSpeed || Math.PI) * dt;
     }
@@ -411,7 +424,6 @@ function gameLoop(now) {
       netTimer += dt;
       if (netTimer >= 0.04) {
         netTimer = 0;
-        // Отправляем сжатую строку сетки вместо огромного 2D-массива
         sendNet({
           type: 'STATE',
           state: { g: encodeGrid(grid), entities, projectiles, gameTime, isOvertime }
@@ -419,6 +431,11 @@ function gameLoop(now) {
       }
     }
   } else {
+    // Если от создателя комнаты нет пакетов STATE дольше 4 секунд — завершаем бой
+    if (!isBotMode && lastHostPacketTime > 0 && (now - lastHostPacketTime) > 4000) {
+      handleOpponentLeft(true);
+      return;
+    }
     updateClientInterpolation(dt);
   }
 
@@ -626,7 +643,7 @@ function renderArena(dt) {
       ctx.ellipse(iso.x, iso.y + 18 * sc, r * 1.1, r * 0.55, 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
       ctx.fill();
-    } else {
+    } else if (!e.isBuilding || e.pushable) {
       ctx.beginPath();
       ctx.ellipse(iso.x, iso.y + r * 0.45, r * 1.05, r * 0.65, 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -639,11 +656,17 @@ function renderArena(dt) {
     let iconY = drawY - (e.flying ? 0 : 5 * sc);
 
     if (e.isBuilding && !e.pushable) {
-      const b = getFootprintBounds(e.x, e.y, e.footprint);
-      const p1 = toIso(b.c0 * CELL + 2, b.r0 * CELL + 2);
-      const p2 = toIso((b.c1 + 1) * CELL - 2, b.r0 * CELL + 2);
-      const p3 = toIso((b.c1 + 1) * CELL - 2, (b.r1 + 1) * CELL - 2);
-      const p4 = toIso(b.c0 * CELL + 2, (b.r1 + 1) * CELL - 2);
+      // Мономёт 4×4: используем точные границы (c0, r0) без вызова getFootprintBounds от центра (избегаем сдвига на +1 клетку)
+      const fp = e.footprint || 4;
+      const c0 = e.c0 !== undefined ? e.c0 : Math.round(e.x / CELL - fp / 2);
+      const r0 = e.r0 !== undefined ? e.r0 : Math.round(e.y / CELL - fp / 2);
+      const c1 = c0 + fp - 1;
+      const r1 = r0 + fp - 1;
+
+      const p1 = toIso(c0 * CELL + 2, r0 * CELL + 2);
+      const p2 = toIso((c1 + 1) * CELL - 2, r0 * CELL + 2);
+      const p3 = toIso((c1 + 1) * CELL - 2, (r1 + 1) * CELL - 2);
+      const p4 = toIso(c0 * CELL + 2, (r1 + 1) * CELL - 2);
       const wallH = 14 * sc;
 
       ctx.beginPath();
@@ -668,7 +691,8 @@ function renderArena(dt) {
       ctx.fill();
       ctx.stroke();
 
-      const centerIso = toIso((b.c0 + 2) * CELL, (b.r0 + 2) * CELL);
+      // Геометрический центр квадрата 4×4: (c0 + 2) * CELL, (r0 + 2) * CELL
+      const centerIso = toIso((c0 + fp / 2) * CELL, (r0 + fp / 2) * CELL);
       iconX = centerIso.x;
       iconY = centerIso.y - wallH;
 
@@ -746,7 +770,6 @@ function renderArena(dt) {
       ctx.textBaseline = 'middle';
       ctx.fillText('🚀', iso.x, iso.y - 10 * sc);
     } else if (p.type === 'spike') {
-      // Острый шипик, ориентированный строго по вектору полёта
       const ang = Math.atan2(p.vy || 0, p.vx || 1);
       ctx.save();
       ctx.translate(iso.x, iso.y - 5 * sc);
@@ -764,7 +787,6 @@ function renderArena(dt) {
       ctx.stroke();
       ctx.restore();
     } else if (p.type === 'fireball') {
-      // Огненный шар Пиромеханики (прямолинейный снаряд без самонаводки)
       const fbR = 7 * sc;
       ctx.beginPath();
       ctx.arc(iso.x, iso.y + 8 * sc, fbR * 0.8, 0, Math.PI * 2);
@@ -801,7 +823,7 @@ function renderArena(dt) {
     }
   });
 
-  // 6. Обновляем DOM-счёт и таймер только при изменении
+  // 6. Счёт и таймер
   const { blueExact } = calcExactScore();
   const bluePct = Math.round(blueExact);
   if (bluePct !== lastRenderedBluePct) {
