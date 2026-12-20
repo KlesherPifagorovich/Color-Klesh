@@ -2,15 +2,18 @@
 const canvas = document.getElementById('arena');
 const ctx = canvas.getContext('2d');
 
-// Параметры 2.5D перспективы
-const TOP_SCALE = 0.76;   // Ширина дальнего края поля (76% от ближнего)
-const MARGIN_TOP = 34;    // Отступ сверху под высоту зданий/юнитов
-const MARGIN_BOT = 12;    // Отступ снизу под объёмную кромку арены
+const TOP_SCALE = 0.76;
+const MARGIN_TOP = 34;
+const MARGIN_BOT = 12;
 
 let pointerX = -100;
 let pointerY = -100;
 let pointerActive = false;
 let isTouchDragging = false;
+
+let lastRenderedBluePct = -1;
+let lastRenderedTimerStr = '';
+let lastRenderedOvertime = null;
 
 // ================= ЗАПРЕТ ЗУМА НА ТЕЛЕФОНАХ И FULLSCREEN =================
 document.addEventListener('dblclick', (e) => {
@@ -82,6 +85,10 @@ function startMatch() {
   projectiles = [];
   waves = [];
   effects = [];
+
+  lastRenderedBluePct = -1;
+  lastRenderedTimerStr = '';
+  lastRenderedOvertime = null;
 
   if (isBotMode) initBotAI();
 
@@ -160,6 +167,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') {
     selectedSlot = -1;
     renderHand();
+    closeEmoteMenu();
   }
 });
 
@@ -218,23 +226,133 @@ canvas.addEventListener('touchend', (e) => {
   pointerActive = false;
 }, { passive: false });
 
+// ================= ПЛАВНАЯ ИНТЕРПОЛЯЦИЯ НА СТОРОНЕ КЛИЕНТА (60 FPS) =================
 function applyClientState(st) {
-  grid = st.grid.slice().reverse().map((row) => row.slice().reverse());
-  entities = st.entities.map((e) => ({
-    ...e,
-    x: W - e.x,
-    y: H - e.y,
-    angle: e.angle !== undefined ? e.angle + Math.PI : 0
-  }));
-  projectiles = st.projectiles.map((p) => ({
-    ...p,
-    x: p.x !== undefined ? W - p.x : undefined,
-    y: p.y !== undefined ? H - p.y : undefined,
-    tx: p.tx !== undefined ? W - p.tx : undefined,
-    ty: p.ty !== undefined ? H - p.ty : undefined
-  }));
+  // Обновляем сетку только для изменившихся клеток
+  if (st.grid && st.grid.length === ROWS) {
+    for (let r = 0; r < ROWS; r++) {
+      const srcRow = st.grid[ROWS - 1 - r];
+      if (!srcRow) continue;
+      for (let c = 0; c < COLS; c++) {
+        const val = srcRow[COLS - 1 - c];
+        if (grid[r][c] !== val) {
+          grid[r][c] = val;
+        }
+      }
+    }
+  }
+
+  // Сохраняем текущие экранные координаты существующих сущностей для плавного сглаживания
+  const prevMap = new Map();
+  for (const e of entities) {
+    if (e.id !== undefined) prevMap.set(e.id, e);
+  }
+
+  entities = st.entities.map((e) => {
+    const targetX = W - e.x;
+    const targetY = H - e.y;
+    const targetAngle = e.angle !== undefined ? e.angle + Math.PI : 0;
+    const vx = e.vx !== undefined ? -e.vx : 0;
+    const vy = e.vy !== undefined ? -e.vy : 0;
+
+    const prev = prevMap.get(e.id);
+    if (prev && Math.hypot(targetX - prev.x, targetY - prev.y) < 120) {
+      return {
+        ...e,
+        x: prev.x,
+        y: prev.y,
+        angle: prev.angle !== undefined ? prev.angle : targetAngle,
+        targetX,
+        targetY,
+        targetAngle,
+        vx,
+        vy
+      };
+    }
+
+    return {
+      ...e,
+      x: targetX,
+      y: targetY,
+      angle: targetAngle,
+      targetX,
+      targetY,
+      targetAngle,
+      vx,
+      vy
+    };
+  });
+
+  // Снаряды тоже получают целевые координаты и вектор скорости для 60 FPS движения
+  projectiles = st.projectiles.map((p, idx) => {
+    const targetX = p.x !== undefined ? W - p.x : undefined;
+    const targetY = p.y !== undefined ? H - p.y : undefined;
+    const vx = p.vx !== undefined ? -p.vx : 0;
+    const vy = p.vy !== undefined ? -p.vy : 0;
+
+    const prev = projectiles[idx];
+    if (prev && prev.type === p.type && targetX !== undefined && Math.hypot(targetX - prev.x, targetY - prev.y) < 140) {
+      return {
+        ...p,
+        x: prev.x,
+        y: prev.y,
+        tx: p.tx !== undefined ? W - p.tx : undefined,
+        ty: p.ty !== undefined ? H - p.ty : undefined,
+        targetX,
+        targetY,
+        vx,
+        vy
+      };
+    }
+
+    return {
+      ...p,
+      x: targetX,
+      y: targetY,
+      tx: p.tx !== undefined ? W - p.tx : undefined,
+      ty: p.ty !== undefined ? H - p.ty : undefined,
+      targetX,
+      targetY,
+      vx,
+      vy
+    };
+  });
+
   gameTime = st.gameTime;
   isOvertime = st.isOvertime;
+}
+
+function updateClientInterpolation(dt) {
+  const blend = 1 - Math.exp(-22 * dt);
+
+  for (const e of entities) {
+    if (e.targetX === undefined) continue;
+    // Экстраполируем целевую точку по скорости и мягко подтягиваем к ней текущую позицию
+    e.targetX = clamp(e.targetX + (e.vx || 0) * dt, 0, W);
+    e.targetY = clamp(e.targetY + (e.vy || 0) * dt, 0, H);
+
+    e.x += (e.targetX - e.x) * blend;
+    e.y += (e.targetY - e.y) * blend;
+
+    if (e.targetAngle !== undefined) {
+      let diff = e.targetAngle - (e.angle || 0);
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      e.angle = (e.angle || 0) + diff * blend;
+    }
+  }
+
+  for (const p of projectiles) {
+    if (p.x === undefined || p.targetX === undefined) continue;
+    p.targetX += (p.vx || 0) * dt;
+    p.targetY += (p.vy || 0) * dt;
+    p.x += (p.targetX - p.x) * blend;
+    p.y += (p.targetY - p.y) * blend;
+  }
+
+  if (gameTime > 0) {
+    gameTime = Math.max(0, gameTime - dt);
+  }
 }
 
 function gameLoop(now) {
@@ -262,7 +380,7 @@ function gameLoop(now) {
     updateHost(dt);
     if (!isBotMode) {
       netTimer += dt;
-      if (netTimer >= 0.055) {
+      if (netTimer >= 0.04) {
         netTimer = 0;
         sendNet({
           type: 'STATE',
@@ -270,6 +388,8 @@ function gameLoop(now) {
         });
       }
     }
+  } else {
+    updateClientInterpolation(dt);
   }
 
   renderArena(dt);
@@ -314,9 +434,9 @@ function drawCircularSaw(p) {
   ctx.translate(iso.x, iso.y);
   ctx.rotate(performance.now() / 45);
 
-  const teeth = 12;
+  const teeth = 14;
   const outerR = r;
-  const innerR = r * 0.72;
+  const innerR = r * 0.74;
   ctx.beginPath();
   for (let i = 0; i < teeth * 2; i++) {
     const rad = i % 2 === 0 ? outerR : innerR;
@@ -340,7 +460,7 @@ function drawCircularSaw(p) {
   ctx.restore();
 
   if (p.hp !== undefined && p.maxHp) {
-    const barW = 28 * iso.scale;
+    const barW = 32 * iso.scale;
     const barY = iso.y - r - 8 * iso.scale;
     ctx.fillStyle = '#000';
     ctx.fillRect(iso.x - barW / 2, barY, barW, 4);
@@ -485,8 +605,11 @@ function renderArena(dt) {
 
     const liftY = e.flying ? 14 * sc : 0;
     const drawY = iso.y - liftY;
+    let iconX = iso.x;
+    let iconY = drawY - (e.flying ? 0 : 5 * sc);
 
     if (e.isBuilding && !e.pushable) {
+      // Мономёт 4x4: рисуем строго по сетке getFootprintBounds, дуло в геометрическом центре (c0+2, r0+2)
       const b = getFootprintBounds(e.x, e.y, e.footprint);
       const p1 = toIso(b.c0 * CELL + 2, b.r0 * CELL + 2);
       const p2 = toIso((b.c1 + 1) * CELL - 2, b.r0 * CELL + 2);
@@ -515,6 +638,19 @@ function renderArena(dt) {
       ctx.fillStyle = baseColor;
       ctx.fill();
       ctx.stroke();
+
+      const centerIso = toIso((b.c0 + 2) * CELL, (b.r0 + 2) * CELL);
+      iconX = centerIso.x;
+      iconY = centerIso.y - wallH;
+
+      // Отметка геометрического центра (ствола мортиры)
+      ctx.beginPath();
+      ctx.arc(iconX, iconY, 6 * sc, 0, Math.PI * 2);
+      ctx.fillStyle = '#1e272e';
+      ctx.fill();
+      ctx.strokeStyle = '#ffa502';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
     } else if (spec.id !== 'pyro') {
       const cylH = (e.isBuilding ? 8 : 5) * sc;
       ctx.beginPath();
@@ -542,32 +678,30 @@ function renderArena(dt) {
       }
     }
 
-    const iconY = e.isBuilding && !e.pushable ? drawY - 14 * sc : drawY - (e.flying ? 0 : 5 * sc);
-
     if (e.shield && e.shield > 0) {
       ctx.beginPath();
-      ctx.arc(iso.x, iconY, r + 4 * sc, 0, Math.PI * 2);
+      ctx.arc(iconX, iconY, r + 4 * sc, 0, Math.PI * 2);
       ctx.strokeStyle = '#00d2d3';
       ctx.lineWidth = 2.5;
       ctx.stroke();
     }
 
-    const baseFont = spec.id === 'minions' ? 11 : spec.id === 'pyro' ? 54 : 18;
+    const baseFont = spec.id === 'minions' ? 12 : spec.id === 'pyro' ? 54 : 18;
     ctx.font = `${Math.round(baseFont * sc)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(spec.icon, iso.x, iconY);
+    ctx.fillText(spec.icon, iconX, iconY);
 
     const barW = (spec.id === 'pyro' ? 46 : Math.max(18, e.radius * 1.6)) * sc;
     const barY = iconY - (spec.id === 'pyro' ? 30 * sc : r + 8 * sc);
     ctx.fillStyle = '#000';
-    ctx.fillRect(iso.x - barW / 2, barY, barW, 4);
+    ctx.fillRect(iconX - barW / 2, barY, barW, 4);
     ctx.fillStyle = '#2ed573';
-    ctx.fillRect(iso.x - barW / 2, barY, barW * clamp(e.hp / e.maxHp, 0, 1), 4);
+    ctx.fillRect(iconX - barW / 2, barY, barW * clamp(e.hp / e.maxHp, 0, 1), 4);
 
     if (e.shield && e.shield > 0 && e.maxShield > 0) {
       ctx.fillStyle = '#00d2d3';
-      ctx.fillRect(iso.x - barW / 2, barY - 4, barW * clamp(e.shield / e.maxShield, 0, 1), 3);
+      ctx.fillRect(iconX - barW / 2, barY - 4, barW * clamp(e.shield / e.maxShield, 0, 1), 3);
     }
   });
 
@@ -611,23 +745,32 @@ function renderArena(dt) {
     }
   });
 
-  // 6. Счёт и таймер
+  // 6. Обновляем DOM-счёт и таймер только при изменении значений
   const { blueExact } = calcExactScore();
   const bluePct = Math.round(blueExact);
-  const redPct = 100 - bluePct;
-  document.getElementById('bluePctText').innerText = `Синие: ${bluePct}%`;
-  document.getElementById('redPctText').innerText = `Красные: ${redPct}%`;
-  document.getElementById('scoreFill').style.width = bluePct + '%';
+  if (bluePct !== lastRenderedBluePct) {
+    lastRenderedBluePct = bluePct;
+    const redPct = 100 - bluePct;
+    document.getElementById('bluePctText').innerText = `Синие: ${bluePct}%`;
+    document.getElementById('redPctText').innerText = `Красные: ${redPct}%`;
+    document.getElementById('scoreFill').style.width = bluePct + '%';
+  }
 
-  const timerEl = document.getElementById('timerText');
-  timerEl.classList.toggle('overtime', isOvertime);
   const mins = Math.floor(gameTime / 60);
   const secs = Math.floor(gameTime % 60).toString().padStart(2, '0');
-  timerEl.innerText = (isOvertime ? '⚡ ' : '') + `${mins}:${secs}`;
+  const timerStr = (isOvertime ? '⚡ ' : '') + `${mins}:${secs}`;
+  if (timerStr !== lastRenderedTimerStr || isOvertime !== lastRenderedOvertime) {
+    lastRenderedTimerStr = timerStr;
+    lastRenderedOvertime = isOvertime;
+    const timerEl = document.getElementById('timerText');
+    timerEl.classList.toggle('overtime', isOvertime);
+    timerEl.innerText = timerStr;
+  }
 }
 
 function showGameOver(bluePct, redPct) {
   gameRunning = false;
+  closeEmoteMenu();
   if (typeof resetEndScreenUI === 'function') resetEndScreenUI();
   showScreen('endScreen');
   const title = document.getElementById('winnerTitle');
