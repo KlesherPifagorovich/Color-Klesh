@@ -2,7 +2,7 @@
 const canvas = document.getElementById('arena');
 const ctx = canvas.getContext('2d');
 
-// Параметры 2.5D перспективы (наклон арены как в Clash Royale)
+// Параметры 2.5D перспективы
 const TOP_SCALE = 0.76;   // Ширина дальнего края поля (76% от ближнего)
 const MARGIN_TOP = 34;    // Отступ сверху под высоту зданий/юнитов
 const MARGIN_BOT = 12;    // Отступ снизу под объёмную кромку арены
@@ -12,10 +12,44 @@ let pointerY = -100;
 let pointerActive = false;
 let isTouchDragging = false;
 
-// Перевод логических координат арены (0..W, 0..H) в экранные 2.5D координаты Canvas
+// ================= ЗАПРЕТ ЗУМА НА ТЕЛЕФОНАХ И FULLSCREEN =================
+document.addEventListener('dblclick', (e) => {
+  e.preventDefault();
+}, { passive: false });
+
+document.addEventListener('gesturestart', (e) => {
+  e.preventDefault();
+});
+
+let lastTouchEndTime = 0;
+document.addEventListener('touchend', (e) => {
+  const now = performance.now();
+  if (now - lastTouchEndTime <= 300) {
+    e.preventDefault();
+  }
+  lastTouchEndTime = now;
+}, { passive: false });
+
+function toggleFullscreen() {
+  const docEl = document.documentElement;
+  if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+    if (docEl.requestFullscreen) {
+      docEl.requestFullscreen().catch(() => {});
+    } else if (docEl.webkitRequestFullscreen) {
+      docEl.webkitRequestFullscreen();
+    }
+  } else {
+    if (document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    } else if (document.webkitExitFullscreen) {
+      document.webkitExitFullscreen();
+    }
+  }
+}
+
+// ================= КООРДИНАТЫ 2.5D =================
 function toIso(x, y) {
   const t = clamp(y / H, 0, 1);
-  // Нелинейное сжатие глубины делает дальние клетки визуально короче
   const depthT = Math.pow(t, 1.15);
   const scale = TOP_SCALE + (1 - TOP_SCALE) * depthT;
   const isoY = MARGIN_TOP + depthT * (H - MARGIN_TOP - MARGIN_BOT);
@@ -23,7 +57,6 @@ function toIso(x, y) {
   return { x: isoX, y: isoY, scale };
 }
 
-// Обратный перевод касания/клика на экране в логические координаты арены (0..W, 0..H)
 function fromIso(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   const canvasX = (clientX - rect.left) * (W / rect.width);
@@ -39,6 +72,7 @@ function fromIso(clientX, clientY) {
   return { x, y, inside: canvasY >= MARGIN_TOP - 15 && canvasY <= H && x >= 0 && x <= W };
 }
 
+// ================= СТАРТ И ЦИКЛ МАТЧА =================
 function startMatch() {
   showScreen('gameScreen');
   grid = Array.from({ length: ROWS }, (_, r) =>
@@ -242,7 +276,7 @@ function gameLoop(now) {
   requestAnimationFrame(gameLoop);
 }
 
-// Рисуем перспективный многоугольник прямоугольной области поля
+// ================= ОТРИСОВКА =================
 function drawIsoRect(c0, r0, c1, r1, fill, stroke, lineWidth = 1) {
   const p1 = toIso(c0 * CELL, r0 * CELL);
   const p2 = toIso((c1 + 1) * CELL, r0 * CELL);
@@ -271,7 +305,6 @@ function drawCircularSaw(p) {
   const iso = toIso(p.x, p.y);
   const r = p.radius * iso.scale;
 
-  // Тень под пилой
   ctx.beginPath();
   ctx.ellipse(iso.x, iso.y + 4 * iso.scale, r * 0.95, r * 0.55, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -319,11 +352,9 @@ function drawCircularSaw(p) {
 function renderArena(dt) {
   ctx.clearRect(0, 0, W, H);
 
-  // Фон за пределами 3D-арены (глубокий тёмный контраст)
   ctx.fillStyle = '#141722';
   ctx.fillRect(0, 0, W, H);
 
-  // Объёмная передняя и боковые кромки арены (толщина плиты 10px)
   const tl = toIso(0, 0);
   const tr = toIso(W, 0);
   const br = toIso(W, H);
@@ -342,7 +373,6 @@ function renderArena(dt) {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const isBlue = grid[r][c] === 1;
-      // Лёгкий шахматный оттенок делает сетку читаемой и объёмной
       const checker = (r + c) % 2 === 0;
       const fill = isBlue
         ? (checker ? '#2d3b87' : '#263275')
@@ -372,7 +402,7 @@ function renderArena(dt) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // 2. Предпросмотр площадки при наведении мыши или удержании пальца
+  // 2. Предпросмотр площадки
   if (pointerActive && selectedSlot >= 0 && hand[selectedSlot]) {
     const card = CARDS[hand[selectedSlot]];
     const valid = canPlaceCard(myTeam, card.id, pointerX, pointerY) && elixir >= card.cost;
@@ -426,7 +456,7 @@ function renderArena(dt) {
     if (ef.ttl <= 0) effects.splice(i, 1);
   }
 
-  // 4. Юниты и строения (сортировка по глубине Y и высоте полёта для корректного перекрытия)
+  // 4. Юниты и строения
   const sortedEntities = [...entities].sort((a, b) => {
     if (a.flying !== b.flying) return a.flying ? 1 : -1;
     return a.y - b.y;
@@ -441,7 +471,6 @@ function renderArena(dt) {
     const sc = iso.scale;
     const r = e.radius * sc;
 
-    // Тень на земле
     if (e.flying) {
       ctx.beginPath();
       ctx.ellipse(iso.x, iso.y + 18 * sc, r * 1.1, r * 0.55, 0, 0, Math.PI * 2);
@@ -454,12 +483,10 @@ function renderArena(dt) {
       ctx.fill();
     }
 
-    // Высота парения для летающих юнитов
     const liftY = e.flying ? 14 * sc : 0;
     const drawY = iso.y - liftY;
 
     if (e.isBuilding && !e.pushable) {
-      // Объёмный 3D-блок Мономёта (4x4 клетки + высота стенок)
       const b = getFootprintBounds(e.x, e.y, e.footprint);
       const p1 = toIso(b.c0 * CELL + 2, b.r0 * CELL + 2);
       const p2 = toIso((b.c1 + 1) * CELL - 2, b.r0 * CELL + 2);
@@ -467,7 +494,6 @@ function renderArena(dt) {
       const p4 = toIso(b.c0 * CELL + 2, (b.r1 + 1) * CELL - 2);
       const wallH = 14 * sc;
 
-      // Передняя грань здания
       ctx.beginPath();
       ctx.moveTo(p4.x, p4.y);
       ctx.lineTo(p3.x, p3.y);
@@ -480,7 +506,6 @@ function renderArena(dt) {
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Крыша здания
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y - wallH);
       ctx.lineTo(p2.x, p2.y - wallH);
@@ -491,7 +516,6 @@ function renderArena(dt) {
       ctx.fill();
       ctx.stroke();
     } else if (spec.id !== 'pyro') {
-      // Объёмное основание (цилиндр) для наземных юнитов и тележки
       const cylH = (e.isBuilding ? 8 : 5) * sc;
       ctx.beginPath();
       ctx.arc(iso.x, drawY, r, 0, Math.PI * 2);
@@ -534,7 +558,6 @@ function renderArena(dt) {
     ctx.textBaseline = 'middle';
     ctx.fillText(spec.icon, iso.x, iconY);
 
-    // Полоска HP и Щита
     const barW = (spec.id === 'pyro' ? 46 : Math.max(18, e.radius * 1.6)) * sc;
     const barY = iconY - (spec.id === 'pyro' ? 30 * sc : r + 8 * sc);
     ctx.fillStyle = '#000';
@@ -548,7 +571,7 @@ function renderArena(dt) {
     }
   });
 
-  // 5. Снаряды с учётом 2.5D перспективы
+  // 5. Снаряды
   projectiles.forEach((p) => {
     const iso = toIso(p.x, p.y);
     const sc = iso.scale;
@@ -605,6 +628,7 @@ function renderArena(dt) {
 
 function showGameOver(bluePct, redPct) {
   gameRunning = false;
+  if (typeof resetEndScreenUI === 'function') resetEndScreenUI();
   showScreen('endScreen');
   const title = document.getElementById('winnerTitle');
   if (bluePct === redPct) {
