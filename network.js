@@ -76,8 +76,8 @@ const CARDS = {
   cart: {
     id: 'cart', name: 'Тележка', cost: 2, icon: '🛒', type: 'building_cart',
     footprint: 3, mass: 10,
-    desc: 'Рывок вперёд и торможение 6 сек, 2 пушки с бесконечными шипами',
-    hp: BASE_CART_HP, dmg: 95, rotSpeed: Math.PI,
+    desc: 'Рывок вперёд и торможение 6 сек, 2 пушки с шипами (135 урона)',
+    hp: BASE_CART_HP, dmg: 135, rotSpeed: Math.PI,
     shootStep: Math.PI / 8,
     initialSpeed: 13.5 * CELL,
     moveDuration: 6.0
@@ -99,7 +99,7 @@ const CARDS = {
   monomet: {
     id: 'monomet', name: 'Мономёт', cost: 3, icon: '🔫', type: 'building_mortar',
     footprint: 4, mass: Infinity, canHitAir: true,
-    desc: 'Неподвижная мортира: бьёт на 20 кл, x4 по воздуху и волна краски',
+    desc: 'Мортира 4×4: бьёт на 20 кл, x4 по воздуху и урон волной краски',
     hp: Math.round(BASE_CART_HP * 1.55), dmg: 420, airMult: 4,
     rangeCells: 20, atkSpeed: 0.35
   },
@@ -148,11 +148,11 @@ let myDeck = [];
 let myReady = false;
 let oppReady = false;
 
-// Статус комнаты (защита от повторного входа в уже начатый/завершённый бой)
 let roomPhase = 'idle'; // 'idle' | 'lobby' | 'draft' | 'playing' | 'ended'
 let myRematch = false;
 let oppRematch = false;
 let oppLeftMatch = false;
+let lastHostPacketTime = 0;
 
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -170,11 +170,11 @@ function sendNet(payload) {
   if (isBotMode) return;
   if (client && client.connected && roomTopic) {
     payload.sender = myClientId;
+    payload.fromHost = isHost;
     client.publish(roomTopic, JSON.stringify(payload));
   }
 }
 
-// Сжатие сетки 24x48 в строку из 1152 символов ('1' / '2') для быстрого MQTT
 function encodeGrid(gridArr) {
   let str = '';
   for (let r = 0; r < ROWS; r++) {
@@ -202,6 +202,7 @@ function connectBroker(code, asHost) {
   roomTopic = 'colorclash1v1/room/' + code;
   roomPhase = 'lobby';
   oppLeftMatch = false;
+  lastHostPacketTime = performance.now();
 
   if (typeof mqtt === 'undefined') {
     document.getElementById('connError').innerText = 'Библиотека связи ещё загружается, нажми ещё раз через пару секунд.';
@@ -238,8 +239,11 @@ function connectBroker(code, asHost) {
     try { data = JSON.parse(message.toString()); } catch (e) { return; }
     if (data.sender === myClientId) return;
 
+    if (!isHost && data.fromHost) {
+      lastHostPacketTime = performance.now();
+    }
+
     if (data.type === 'JOIN_HELLO' && isHost) {
-      // Если матч уже идёт, завершён или соперник вышел — блокируем вход в комнату
       if (roomPhase !== 'lobby' || oppLeftMatch) {
         sendNet({ type: 'ROOM_BUSY', target: data.sender });
         return;
@@ -257,6 +261,7 @@ function connectBroker(code, asHost) {
     } else if (data.type === 'HOST_WELCOME' && !isHost) {
       if (roomPhase !== 'lobby') return;
       roomPhase = 'draft';
+      lastHostPacketTime = performance.now();
       initDraft();
       showScreen('draftScreen');
     } else if (data.type === 'READY') {
@@ -264,6 +269,7 @@ function connectBroker(code, asHost) {
       checkBothReady();
     } else if (data.type === 'START_MATCH' && !isHost) {
       roomPhase = 'playing';
+      lastHostPacketTime = performance.now();
       startMatch();
     } else if (data.type === 'PLAY_CARD' && isHost) {
       if (roomPhase === 'playing') {
@@ -271,6 +277,7 @@ function connectBroker(code, asHost) {
       }
     } else if (data.type === 'STATE' && !isHost) {
       if (roomPhase === 'playing') {
+        lastHostPacketTime = performance.now();
         applyClientState(data.state);
       }
     } else if (data.type === 'EMOTE') {
@@ -288,7 +295,20 @@ function connectBroker(code, asHost) {
       initDraft();
       showScreen('draftScreen');
     } else if (data.type === 'PLAYER_LEFT') {
-      handleOpponentLeft();
+      handleOpponentLeft(Boolean(data.fromHost));
+    }
+  });
+
+  // Если брокер разорвал соединение во время матча/драфта у клиента — завершаем бой
+  client.on('close', () => {
+    if (!isBotMode && !isHost && (roomPhase === 'playing' || roomPhase === 'draft')) {
+      handleOpponentLeft(true);
+    }
+  });
+
+  client.on('offline', () => {
+    if (!isBotMode && !isHost && (roomPhase === 'playing' || roomPhase === 'draft')) {
+      handleOpponentLeft(true);
     }
   });
 
@@ -374,14 +394,17 @@ function checkBothReady() {
   }
 }
 
-// ================= КОНЕЦ МАТЧА И ВЫХОД ИЗ БОЯ =================
-function handleOpponentLeft() {
+// ================= КОНЕЦ МАТЧА И ОТКЛЮЧЕНИЕ ХОСТА / СОПЕРНИКА =================
+function handleOpponentLeft(wasHost = false) {
   if (oppLeftMatch) return;
   oppLeftMatch = true;
   myRematch = false;
   oppRematch = false;
 
-  // Если соперник вышел прямо во время активного боя — завершаем матч
+  const leaveMsg = (wasHost || !isHost)
+    ? 'Создатель комнаты покинул игру'
+    : 'Соперник покинул игру';
+
   if (gameRunning || roomPhase === 'playing' || roomPhase === 'draft') {
     gameRunning = false;
     roomPhase = 'ended';
@@ -389,13 +412,13 @@ function handleOpponentLeft() {
     resetEndScreenUI();
     showScreen('endScreen');
     const title = document.getElementById('winnerTitle');
-    title.innerText = '🚪 Соперник покинул игру';
+    title.innerText = '🚪 ' + leaveMsg;
     title.style.color = '#ffa502';
     const { blueExact } = calcExactScore();
     const bluePct = Math.round(blueExact);
     document.getElementById('finalScoreText').innerText = `Синие: ${bluePct}% — Красные: ${100 - bluePct}%`;
   }
-  updateEndScreenStatus();
+  updateEndScreenStatus(leaveMsg);
 }
 
 function resetEndScreenUI() {
@@ -409,12 +432,12 @@ function resetEndScreenUI() {
     rematchBtn.innerText = '🔄 Играть ещё';
   }
   if (statusEl) {
-    statusEl.innerText = oppLeftMatch ? 'Соперник покинул игру.' : '';
+    statusEl.innerText = oppLeftMatch ? 'Создатель комнаты покинул игру.' : '';
     statusEl.style.color = oppLeftMatch ? '#ff6b81' : '#a4b0be';
   }
 }
 
-function updateEndScreenStatus() {
+function updateEndScreenStatus(customLeaveMsg) {
   const rematchBtn = document.getElementById('rematchBtn');
   const statusEl = document.getElementById('rematchStatus');
   if (!rematchBtn || !statusEl) return;
@@ -422,7 +445,7 @@ function updateEndScreenStatus() {
   if (oppLeftMatch) {
     rematchBtn.style.display = 'none';
     statusEl.style.color = '#ff6b81';
-    statusEl.innerText = 'Соперник покинул игру.';
+    statusEl.innerText = customLeaveMsg || (!isHost ? 'Создатель комнаты покинул игру.' : 'Соперник покинул игру.');
     return;
   }
 
