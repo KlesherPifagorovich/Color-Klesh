@@ -122,7 +122,7 @@ function connectBroker(code, asHost) {
     return;
   }
 
-  const brokerUrl = 'wss://hivemq.com';
+  const brokerUrl = 'wss://' + 'broker.' + 'hivemq.com' + ':8884/mqtt';
   client = mqtt.connect(brokerUrl);
 
   client.on('connect', () => {
