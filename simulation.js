@@ -105,10 +105,13 @@ function canPlaceCard(team, cardId, x, y) {
     }
   }
 
-  if (c.type === 'building_mortar' || c.type === 'building_cart') {
+  // Запрещаем пересечение со всеми существующими зданиями для построек И для Пилы (spell_saw)
+  if (c.type === 'building_mortar' || c.type === 'building_cart' || c.type === 'spell_saw') {
     for (const e of entities) {
       if (e.isBuilding) {
-        const b = getFootprintBounds(e.x, e.y, e.footprint);
+        const b = e.c0 !== undefined
+          ? { c0: e.c0, r0: e.r0, c1: e.c0 + e.footprint - 1, r1: e.r0 + e.footprint - 1 }
+          : getFootprintBounds(e.x, e.y, e.footprint);
         const overlap = !(c1 < b.c0 || c0 > b.c1 || r1 < b.r0 || r0 > b.r1);
         if (overlap) return false;
       }
@@ -123,7 +126,6 @@ function paintCell(col, row, team) {
   }
 }
 
-// Возвращает количество реально перекрашенных клеток
 function paintRadius(x, y, radiusCells, team) {
   const cx = x / CELL;
   const cy = y / CELL;
@@ -207,8 +209,10 @@ function handlePlayCard(team, cardId, x, y) {
         isBuilding: false, radius: c.radius, mass: c.mass || 1,
         flying: false, canHitAir: false,
         vx: 0, vy: 0,
+        targetId: null, isAttacking: false,
         angle: troopForwardAngle + (Math.random() - 0.5) * 0.4,
-        wanderTimer: 0.8 + Math.random() * 1.2, atkCd: 0.2
+        wanderTimer: 0.8 + Math.random() * 1.2,
+        atkCd: 1 / c.atkSpeed
       });
     }
   } else if (c.type === 'spell_shield') {
@@ -221,7 +225,7 @@ function handlePlayCard(team, cardId, x, y) {
       }
     });
   } else if (c.type === 'building_mortar') {
-    // Жёстко закрепляем Мономёт в центре площадки 4x4 (c0+2, r0+2), ничто не может сдвинуть x и y
+    // Сохраняем точные границы предпросмотра (c0, r0) и геометрический центр (c0 + 2, r0 + 2)
     const fixedX = (bounds.c0 + 2) * CELL;
     const fixedY = (bounds.r0 + 2) * CELL;
     entities.push({
@@ -242,9 +246,10 @@ function handlePlayCard(team, cardId, x, y) {
       isBuilding: false, radius: c.radius, mass: c.mass || 2,
       flying: c.flying, canHitAir: c.canHitAir !== false,
       vx: 0, vy: 0,
+      targetId: null, isAttacking: false,
       angle: troopForwardAngle + (Math.random() - 0.5) * 0.4,
       wanderTimer: 1.0 + Math.random() * 1.4,
-      atkCd: c.firstShotDelay || 0.3
+      atkCd: c.firstShotDelay || (1 / c.atkSpeed)
     });
   } else if (c.type === 'spell_saw') {
     const targetX = W / 2;
@@ -307,14 +312,13 @@ function updateHost(dt) {
     const spec = CARDS[e.cardId];
     if (e.atkCd > 0) e.atkCd -= dt;
 
-    // 1. ТЕЛЕЖКА: ощутимый рывок на старте и нелинейное (квадратичное) торможение ровно за 6 секунд
+    // 1. ТЕЛЕЖКА
     if (spec.type === 'building_cart') {
       if (e.moveTimer > 0) {
         const prevTimer = e.moveTimer;
         e.moveTimer = Math.max(0, e.moveTimer - dt);
         const curSpeed = Math.hypot(e.vx, e.vy);
         if (curSpeed > 0.01 && prevTimer > 0) {
-          // Нелинейное квадратичное затухание: в начале быстрый рывок, затем плавное замедление до 0
           const ratio = Math.pow(e.moveTimer / prevTimer, 1.85);
           e.vx *= ratio;
           e.vy *= ratio;
@@ -336,7 +340,6 @@ function updateHost(dt) {
       if (e.y < e.radius) { e.y = e.radius; e.vy = Math.abs(e.vy); e.slideDirY = 1; }
       if (e.y > H - e.radius) { e.y = H - e.radius; e.vy = -Math.abs(e.vy); e.slideDirY = -1; }
 
-      // Вращение и стрельба с двух противоположных сторон каждые 22.5°
       const dAng = spec.rotSpeed * dt;
       e.angle += dAng;
       e.rotAccum += dAng;
@@ -355,33 +358,72 @@ function updateHost(dt) {
         });
       }
     }
-    // 2. МОНОМЁТ: абсолютно неподвижное здание, стреляет из геометрического центра 4x4
+    // 2. МОНОМЁТ: строго на координатах (c0 + 2, r0 + 2)
     else if (spec.type === 'building_mortar') {
-      e.x = e.fixedX !== undefined ? e.fixedX : e.x;
-      e.y = e.fixedY !== undefined ? e.fixedY : e.y;
+      const fixedX = e.c0 !== undefined ? (e.c0 + 2) * CELL : (e.fixedX !== undefined ? e.fixedX : e.x);
+      const fixedY = e.r0 !== undefined ? (e.r0 + 2) * CELL : (e.fixedY !== undefined ? e.fixedY : e.y);
+      e.x = fixedX;
+      e.y = fixedY;
       e.vx = 0;
       e.vy = 0;
 
       if (e.atkCd <= 0) {
         e.atkCd = 1 / spec.atkSpeed;
-        const targetY = clamp(e.y + e.dirY * spec.rangeCells * CELL, CELL, H - CELL);
+        const targetY = clamp(fixedY + e.dirY * spec.rangeCells * CELL, CELL, H - CELL);
         projectiles.push({
           type: 'mortar_shell', team: e.team,
-          sx: e.x, sy: e.y, x: e.x, y: e.y,
-          tx: e.x, ty: targetY,
+          sx: fixedX, sy: fixedY, x: fixedX, y: fixedY,
+          tx: fixedX, ty: targetY,
           vx: 0, vy: 0,
           t: 0, duration: 1.2, dmg: spec.dmg, airMult: spec.airMult
         });
       }
     }
-    // 3. ПОДВИЖНЫЕ ЮНИТЫ (Армия миньонов, Купидон, Пиромеханика)
+    // 3. ПОДВИЖНЫЕ ЮНИТЫ: фиксация цели targetId, гистерезис дальности и задержка первого удара
     else {
-      const target = findNearestEnemy(e, 9999);
+      const canHitAir = e.flying || e.canHitAir === true || spec.canHitAir === true;
+      let target = null;
+
+      // Проверяем, жива ли и доступна ли текущая зафиксированная цель
+      if (e.targetId !== null && e.targetId !== undefined) {
+        const existing = entities.find(other => other.id === e.targetId);
+        if (existing && existing.hp > 0 && existing.team !== e.team && (!existing.flying || canHitAir)) {
+          target = existing;
+        } else {
+          e.targetId = null;
+          e.isAttacking = false;
+        }
+      }
+
+      // Ищем нового ближайшего врага только если старой цели нет или она уничтожена/недоступна
+      if (!target) {
+        target = findNearestEnemy(e, 9999);
+        if (target) {
+          e.targetId = target.id;
+          e.isAttacking = false;
+          const windup = spec.firstShotDelay || (1 / spec.atkSpeed);
+          e.atkCd = Math.max(e.atkCd, windup);
+        }
+      }
+
       if (target) {
         const dist = Math.hypot(target.x - e.x, target.y - e.y);
-        if (dist <= spec.range + target.radius) {
+        const attackRange = spec.range + target.radius;
+        // Буфер +0.6 клетки: если цель отошла на пару пикселей, юнит не дёргается и доводит замах
+        const disengageRange = attackRange + 0.6 * CELL;
+        const inCombatRange = e.isAttacking ? (dist <= disengageRange) : (dist <= attackRange);
+
+        if (inCombatRange) {
+          // В момент перехода из бега в стойку боя — ставим задержку замаха перед первым ударом
+          if (!e.isAttacking) {
+            e.isAttacking = true;
+            const windup = spec.firstShotDelay || (1 / spec.atkSpeed);
+            e.atkCd = Math.max(e.atkCd, windup);
+          }
+
           e.vx = 0;
           e.vy = 0;
+
           if (e.atkCd <= 0) {
             e.atkCd = 1 / spec.atkSpeed;
             e.angle += (Math.random() - 0.5) * 2 * (10 * Math.PI / 180);
@@ -393,7 +435,6 @@ function updateHost(dt) {
                 speed: 14 * CELL, dmg: spec.dmg, airMult: spec.airMult
               });
             } else if (spec.id === 'pyro') {
-              // Прямолинейный огненный шар в точку, где цель была в момент выстрела (без самонаводки!)
               const tx = target.x;
               const ty = target.y;
               const ang = Math.atan2(ty - e.y, tx - e.x);
@@ -413,6 +454,8 @@ function updateHost(dt) {
             }
           }
         } else {
+          // Цель вышла за пределы буфера — преследуем её
+          e.isAttacking = false;
           const toEnemy = Math.atan2(target.y - e.y, target.x - e.x);
           e.angle = toEnemy;
           e.vx = Math.cos(e.angle) * spec.speed;
@@ -421,6 +464,7 @@ function updateHost(dt) {
           e.y += e.vy * dt;
         }
       } else {
+        e.isAttacking = false;
         e.wanderTimer -= dt;
         if (e.wanderTimer <= 0) {
           e.wanderTimer = 1.0 + Math.random() * 1.8;
@@ -460,15 +504,14 @@ function resolveCollisions() {
       const b = entities[j];
       if (a.flying !== b.flying) continue;
 
-      // 1. Столкновение с неподвижным зданием (Мономёт): координаты здания неприкосновенны
       if ((a.isBuilding && !a.pushable) || (b.isBuilding && !b.pushable)) {
         const bld = (a.isBuilding && !a.pushable) ? a : b;
         const unit = bld === a ? b : a;
         if (unit.isBuilding && !unit.pushable) continue;
 
-        const bldX = bld.fixedX !== undefined ? bld.fixedX : bld.x;
-        const bldY = bld.fixedY !== undefined ? bld.fixedY : bld.y;
-        const bounds = getFootprintBounds(bldX, bldY, bld.footprint);
+        const bounds = bld.c0 !== undefined
+          ? { c0: bld.c0, r0: bld.r0, c1: bld.c0 + bld.footprint - 1, r1: bld.r0 + bld.footprint - 1 }
+          : getFootprintBounds(bld.x, bld.y, bld.footprint);
         const minX = bounds.c0 * CELL, maxX = (bounds.c1 + 1) * CELL;
         const minY = bounds.r0 * CELL, maxY = (bounds.r1 + 1) * CELL;
 
@@ -513,7 +556,6 @@ function resolveCollisions() {
         continue;
       }
 
-      // 2. Круговая коллизия между двумя подвижными объектами
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
@@ -523,7 +565,6 @@ function resolveCollisions() {
         const nx = dx / dist;
         const ny = dy / dist;
 
-        // Удар Тележки в другую Тележку (полная передача импульса)
         if (a.pushable && b.pushable) {
           a.x = clamp(a.x - nx * (overlap * 0.5 + 0.5), a.radius, W - a.radius);
           a.y = clamp(a.y - ny * (overlap * 0.5 + 0.5), a.radius, H - a.radius);
@@ -591,7 +632,6 @@ function updateProjectiles(dt) {
       if (p.y < p.radius) { p.y = p.radius; p.vy = Math.abs(p.vy); }
       if (p.y > H - p.radius) { p.y = H - p.radius; p.vy = -Math.abs(p.vy); }
 
-      // Пила закрашивает круг диаметром 3 клетки (радиус 1.5 клетки) и тратит HP только за реально перекрашенные клетки
       const newlyPainted = paintRadius(p.x, p.y, 1.5, p.team);
       if (newlyPainted > 0) {
         p.hp -= newlyPainted * CARDS.saw.paintCost;
@@ -662,7 +702,6 @@ function updateProjectiles(dt) {
       }
     }
     else if (p.type === 'spike') {
-      // Шипы Тележки без ограничения дальности: летят пока не попадут во врага, чужую клетку или край арены
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.x < 0 || p.x > W || p.y < 0 || p.y > H) {
@@ -680,14 +719,14 @@ function updateProjectiles(dt) {
 
       for (const e of entities) {
         if (e.team !== p.team && Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + 4) {
-          applyDamage(e, p.dmg, true);
+          // Шипы поглощаются щитом Обёртки (pierceShield = false)
+          applyDamage(e, p.dmg, false);
           projectiles.splice(i, 1);
           break;
         }
       }
     }
     else if (p.type === 'fireball') {
-      // Прямолинейный снаряд Пиромеханики в точку (tx, ty) без самонаводки
       const remDist = Math.hypot(p.tx - p.x, p.ty - p.y);
       const step = p.speed * dt;
       let impacted = false;
@@ -748,12 +787,8 @@ function updateProjectiles(dt) {
         }
       }
 
+      // При падении снаряд запускает волну трещин краски, которая наносит урон врагам на своём пути
       if (p.t >= 1) {
-        entities.forEach(e => {
-          if (e.team !== p.team && !e.flying && Math.hypot(e.x - p.tx, e.y - p.ty) <= 1.5 * CELL + e.radius) {
-            applyDamage(e, p.dmg, false);
-          }
-        });
         waves.push({
           team: p.team,
           cx: Math.floor(p.tx / CELL),
@@ -761,7 +796,9 @@ function updateProjectiles(dt) {
           step: 0,
           maxRadius: 6,
           timer: 0,
-          blockedAngles: []
+          dmg: p.dmg,
+          blockedAngles: [],
+          hitEntities: []
         });
         projectiles.splice(i, 1);
       }
@@ -769,6 +806,7 @@ function updateProjectiles(dt) {
   }
 }
 
+// ================= ВОЛНЫ КРАСКИ МОНОМЁТА (ТРЕЩИНЫ С ЗАТУХАЮЩИМ УРОНОМ) =================
 function updateWaves(dt) {
   for (let i = waves.length - 1; i >= 0; i--) {
     const w = waves[i];
@@ -793,8 +831,35 @@ function updateWaves(dt) {
 
         const cellX = (nc + 0.5) * CELL;
         const cellY = (nr + 0.5) * CELL;
-        const hitUnit = entities.some(e => !e.flying && Math.hypot(e.x - cellX, e.y - cellY) < e.radius + 4);
-        if (hitUnit) {
+
+        // Проверяем столкновение трещины с наземными юнитами и зданиями
+        let blockedByUnit = false;
+        for (const e of entities) {
+          if (e.flying || e.hp <= 0) continue;
+
+          let hit = false;
+          if (e.isBuilding && !e.pushable) {
+            const bounds = e.c0 !== undefined
+              ? { c0: e.c0, r0: e.r0, c1: e.c0 + e.footprint - 1, r1: e.r0 + e.footprint - 1 }
+              : getFootprintBounds(e.x, e.y, e.footprint);
+            hit = (nc >= bounds.c0 && nc <= bounds.c1 && nr >= bounds.r0 && nr <= bounds.r1);
+          } else {
+            hit = Math.hypot(e.x - cellX, e.y - cellY) < e.radius + 4;
+          }
+
+          if (hit) {
+            blockedByUnit = true;
+            // Если это враг и он ещё не получал урон от этого взрыва — наносим урон с затуханием от центра
+            if (e.team !== w.team && !w.hitEntities.includes(e.id)) {
+              w.hitEntities.push(e.id);
+              const falloff = 1 - 0.65 * (r / w.maxRadius);
+              const scaledDmg = Math.round((w.dmg || 420) * falloff);
+              applyDamage(e, scaledDmg, false);
+            }
+          }
+        }
+
+        if (blockedByUnit) {
           w.blockedAngles.push(angBucket);
           continue;
         }
@@ -852,8 +917,9 @@ function calcExactScore() {
 function finishMatch() {
   gameRunning = false;
   roomPhase = 'ended';
-  sendNet({ type: 'GAME_OVER', bluePct: Math.round(calcExactScore().blueExact), redPct: 100 - Math.round(calcExactScore().blueExact) });
   const { blueExact } = calcExactScore();
   const bluePct = Math.round(blueExact);
-  showGameOver(bluePct, 100 - bluePct);
+  const redPct = 100 - bluePct;
+  sendNet({ type: 'GAME_OVER', bluePct, redPct });
+  showGameOver(bluePct, redPct);
 }
