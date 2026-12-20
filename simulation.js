@@ -105,7 +105,6 @@ function canPlaceCard(team, cardId, x, y) {
     }
   }
 
-  // Запрещаем пересечение со всеми существующими зданиями для построек И для Пилы (spell_saw)
   if (c.type === 'building_mortar' || c.type === 'building_cart' || c.type === 'spell_saw') {
     for (const e of entities) {
       if (e.isBuilding) {
@@ -225,7 +224,6 @@ function handlePlayCard(team, cardId, x, y) {
       }
     });
   } else if (c.type === 'building_mortar') {
-    // Сохраняем точные границы предпросмотра (c0, r0) и геометрический центр (c0 + 2, r0 + 2)
     const fixedX = (bounds.c0 + 2) * CELL;
     const fixedY = (bounds.r0 + 2) * CELL;
     entities.push({
@@ -261,6 +259,7 @@ function handlePlayCard(team, cardId, x, y) {
       vx: Math.cos(ang) * c.speed,
       vy: Math.sin(ang) * c.speed,
       hp: c.hp, maxHp: c.hp, radius: c.radius,
+      mass: 7,
       lastCol: -1, lastRow: -1, hitCooldowns: {}
     });
   } else if (c.type === 'spell_rockets') {
@@ -358,7 +357,7 @@ function updateHost(dt) {
         });
       }
     }
-    // 2. МОНОМЁТ: строго на координатах (c0 + 2, r0 + 2)
+    // 2. МОНОМЁТ
     else if (spec.type === 'building_mortar') {
       const fixedX = e.c0 !== undefined ? (e.c0 + 2) * CELL : (e.fixedX !== undefined ? e.fixedX : e.x);
       const fixedY = e.r0 !== undefined ? (e.r0 + 2) * CELL : (e.fixedY !== undefined ? e.fixedY : e.y);
@@ -379,43 +378,46 @@ function updateHost(dt) {
         });
       }
     }
-    // 3. ПОДВИЖНЫЕ ЮНИТЫ: фиксация цели targetId, гистерезис дальности и задержка первого удара
+    // 3. ПОДВИЖНЫЕ ЮНИТЫ:
+    // - Пока юнит бежит (вне базового радиуса атаки), каждый тик выбирает ближайшего врага (не застревает в толпе)
+    // - Фиксация цели (e.targetId) включается только при входе в базовый радиус атаки
+    // - Удержание цели работает в расширенной зоне (range + radius + 0.6 * CELL)
     else {
       const canHitAir = e.flying || e.canHitAir === true || spec.canHitAir === true;
-      let target = null;
+      let lockedTarget = null;
 
-      // Проверяем, жива ли и доступна ли текущая зафиксированная цель
+      // Проверяем удерживаемую в бою цель (только если она уже была зафиксирована)
       if (e.targetId !== null && e.targetId !== undefined) {
-        const existing = entities.find(other => other.id === e.targetId);
-        if (existing && existing.hp > 0 && existing.team !== e.team && (!existing.flying || canHitAir)) {
-          target = existing;
-        } else {
+        const candidate = entities.find(other => other.id === e.targetId);
+        if (candidate && candidate.hp > 0 && candidate.team !== e.team && (!candidate.flying || canHitAir)) {
+          const distToLocked = Math.hypot(candidate.x - e.x, candidate.y - e.y);
+          const holdRange = spec.range + candidate.radius + 0.6 * CELL;
+          if (distToLocked <= holdRange) {
+            lockedTarget = candidate;
+          }
+        }
+        // Если зафиксированная цель умерла, взлетела или вышла за расширенную зону удара — сбрасываем фиксацию
+        if (!lockedTarget) {
           e.targetId = null;
           e.isAttacking = false;
         }
       }
 
-      // Ищем нового ближайшего врага только если старой цели нет или она уничтожена/недоступна
-      if (!target) {
-        target = findNearestEnemy(e, 9999);
-        if (target) {
-          e.targetId = target.id;
-          e.isAttacking = false;
-          const windup = spec.firstShotDelay || (1 / spec.atkSpeed);
-          e.atkCd = Math.max(e.atkCd, windup);
-        }
-      }
+      // Если зафиксированной цели нет — ищем самого ближайшего врага на текущий момент
+      const target = lockedTarget || findNearestEnemy(e, 9999);
 
       if (target) {
         const dist = Math.hypot(target.x - e.x, target.y - e.y);
-        const attackRange = spec.range + target.radius;
-        // Буфер +0.6 клетки: если цель отошла на пару пикселей, юнит не дёргается и доводит замах
-        const disengageRange = attackRange + 0.6 * CELL;
-        const inCombatRange = e.isAttacking ? (dist <= disengageRange) : (dist <= attackRange);
+        const baseAttackRange = spec.range + target.radius;
+        const holdAttackRange = baseAttackRange + 0.6 * CELL;
 
-        if (inCombatRange) {
-          // В момент перехода из бега в стойку боя — ставим задержку замаха перед первым ударом
-          if (!e.isAttacking) {
+        // Вход в бой по базовому радиусу, удержание боя по расширенному
+        const inCombat = lockedTarget ? (dist <= holdAttackRange) : (dist <= baseAttackRange);
+
+        if (inCombat) {
+          // Фиксируем цель в момент вступления в бой и задаём задержку перед первым ударом
+          if (e.targetId !== target.id || !e.isAttacking) {
+            e.targetId = target.id;
             e.isAttacking = true;
             const windup = spec.firstShotDelay || (1 / spec.atkSpeed);
             e.atkCd = Math.max(e.atkCd, windup);
@@ -454,7 +456,8 @@ function updateHost(dt) {
             }
           }
         } else {
-          // Цель вышла за пределы буфера — преследуем её
+          // Юнит бежит к ближайшему врагу (не фиксируя его до контакта)
+          e.targetId = null;
           e.isAttacking = false;
           const toEnemy = Math.atan2(target.y - e.y, target.x - e.x);
           e.angle = toEnemy;
@@ -464,6 +467,7 @@ function updateHost(dt) {
           e.y += e.vy * dt;
         }
       } else {
+        e.targetId = null;
         e.isAttacking = false;
         e.wanderTimer -= dt;
         if (e.wanderTimer <= 0) {
@@ -496,7 +500,7 @@ function updateHost(dt) {
   }
 }
 
-// ================= СИСТЕМА МАССЫ И УПРУГИХ СТОЛКНОВЕНИЙ =================
+// ================= СИСТЕМА МАССЫ И 2D УПРУГИХ СТОЛКНОВЕНИЙ =================
 function resolveCollisions() {
   for (let i = 0; i < entities.length; i++) {
     for (let j = i + 1; j < entities.length; j++) {
@@ -504,6 +508,7 @@ function resolveCollisions() {
       const b = entities[j];
       if (a.flying !== b.flying) continue;
 
+      // 1. Столкновение с неподвижным зданием (Мономёт)
       if ((a.isBuilding && !a.pushable) || (b.isBuilding && !b.pushable)) {
         const bld = (a.isBuilding && !a.pushable) ? a : b;
         const unit = bld === a ? b : a;
@@ -556,6 +561,7 @@ function resolveCollisions() {
         continue;
       }
 
+      // 2. Столкновение двух подвижных объектов
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
@@ -565,42 +571,56 @@ function resolveCollisions() {
         const nx = dx / dist;
         const ny = dy / dist;
 
+        // Настоящий 2D упругий удар двух Тележек по нормали столкновения (nx, ny)
         if (a.pushable && b.pushable) {
           a.x = clamp(a.x - nx * (overlap * 0.5 + 0.5), a.radius, W - a.radius);
           a.y = clamp(a.y - ny * (overlap * 0.5 + 0.5), a.radius, H - a.radius);
           b.x = clamp(b.x + nx * (overlap * 0.5 + 0.5), b.radius, W - b.radius);
           b.y = clamp(b.y + ny * (overlap * 0.5 + 0.5), b.radius, H - b.radius);
 
-          const speedA = Math.hypot(a.vx, a.vy);
-          const speedB = Math.hypot(b.vx, b.vy);
-          const relVx = a.vx - b.vx;
-          const relVy = a.vy - b.vy;
-          const closingSpeed = relVx * nx + relVy * ny;
+          // Проекции скоростей вдоль нормали удара (nx, ny)
+          const vAn = a.vx * nx + a.vy * ny;
+          const vBn = b.vx * nx + b.vy * ny;
+          const relVn = vAn - vBn;
 
-          if (closingSpeed > 0) {
-            if (speedA >= speedB) {
-              b.vx = a.vx;
-              b.vy = a.vy;
-              b.moveTimer = Math.max(b.moveTimer || 0, a.moveTimer || 0);
-              b.slideDirY = b.vy >= 0 ? 1 : -1;
+          if (relVn > 0) {
+            // Касательные (перпендикулярные удару) составляющие сохраняются
+            const vAtX = a.vx - vAn * nx;
+            const vAtY = a.vy - vAn * ny;
+            const vBtX = b.vx - vBn * nx;
+            const vBtY = b.vy - vBn * ny;
 
-              a.vx = 0;
-              a.vy = 0;
-              a.moveTimer = 0;
+            // Обмен нормальных составляющих с коэффициентом упругости e = 0.90 (для равных масс)
+            const restitution = 0.90;
+            const newVAn = 0.5 * (vAn + vBn - restitution * (vAn - vBn));
+            const newVBn = 0.5 * (vAn + vBn + restitution * (vAn - vBn));
+
+            a.vx = vAtX + newVAn * nx;
+            a.vy = vAtY + newVAn * ny;
+            b.vx = vBtX + newVBn * nx;
+            b.vy = vBtY + newVBn * ny;
+
+            // Пропорционально перераспределяем оставшееся время скольжения (moveTimer) согласно полученной энергии
+            const speedA = Math.hypot(a.vx, a.vy);
+            const speedB = Math.hypot(b.vx, b.vy);
+            const totalTimer = (a.moveTimer || 0) + (b.moveTimer || 0);
+            const sumSpeed = speedA + speedB;
+
+            if (totalTimer > 0 && sumSpeed > 0.1) {
+              a.moveTimer = Math.min(a.moveDuration || 6.0, totalTimer * (speedA / sumSpeed));
+              b.moveTimer = Math.min(b.moveDuration || 6.0, totalTimer * (speedB / sumSpeed));
             } else {
-              a.vx = b.vx;
-              a.vy = b.vy;
-              a.moveTimer = Math.max(a.moveTimer || 0, b.moveTimer || 0);
-              a.slideDirY = a.vy >= 0 ? 1 : -1;
-
-              b.vx = 0;
-              b.vy = 0;
-              b.moveTimer = 0;
+              if (speedA < 5) a.moveTimer = 0;
+              if (speedB < 5) b.moveTimer = 0;
             }
+
+            if (Math.abs(a.vy) > 1) a.slideDirY = a.vy >= 0 ? 1 : -1;
+            if (Math.abs(b.vy) > 1) b.slideDirY = b.vy >= 0 ? 1 : -1;
           }
           continue;
         }
 
+        // Разделение позиций пропорционально обратной массе (1 / mass)
         const invMassA = 1 / (a.mass || 1);
         const invMassB = 1 / (b.mass || 1);
         const invSum = invMassA + invMassB;
@@ -614,6 +634,37 @@ function resolveCollisions() {
   }
 }
 
+// Вспомогательная проверка: упёрся ли вытолкнутый юнит в стену неподвижного здания
+function isBlockedByStaticBuilding(unit) {
+  for (const bld of entities) {
+    if (!bld.isBuilding || bld.pushable) continue;
+    const bounds = bld.c0 !== undefined
+      ? { c0: bld.c0, r0: bld.r0, c1: bld.c0 + bld.footprint - 1, r1: bld.r0 + bld.footprint - 1 }
+      : getFootprintBounds(bld.x, bld.y, bld.footprint);
+    const minX = bounds.c0 * CELL, maxX = (bounds.c1 + 1) * CELL;
+    const minY = bounds.r0 * CELL, maxY = (bounds.r1 + 1) * CELL;
+    const closestX = clamp(unit.x, minX, maxX);
+    const closestY = clamp(unit.y, minY, maxY);
+    if (Math.hypot(unit.x - closestX, unit.y - closestY) < unit.radius - 0.5) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Нормализует вектор скорости Пилы строго до постоянной CARDS.saw.speed
+function keepSawConstantSpeed(p) {
+  const targetSpeed = CARDS.saw.speed;
+  const curSpeed = Math.hypot(p.vx, p.vy);
+  if (curSpeed > 0.001) {
+    p.vx = (p.vx / curSpeed) * targetSpeed;
+    p.vy = (p.vy / curSpeed) * targetSpeed;
+  } else {
+    p.vx = 0;
+    p.vy = p.team === 1 ? -targetSpeed : targetSpeed;
+  }
+}
+
 function updateProjectiles(dt) {
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
@@ -624,6 +675,7 @@ function updateProjectiles(dt) {
         if (p.hitCooldowns[id] <= 0) delete p.hitCooldowns[id];
       }
 
+      keepSawConstantSpeed(p);
       p.x += p.vx * dt;
       p.y += p.vy * dt;
 
@@ -637,26 +689,23 @@ function updateProjectiles(dt) {
         p.hp -= newlyPainted * CARDS.saw.paintCost;
       }
 
+      const sawMass = p.mass || 7;
+
       for (const e of entities) {
-        if (e.flying || p.hitCooldowns[e.id]) continue;
+        if (e.flying || e.hp <= 0 || p.hitCooldowns[e.id]) continue;
         const dx = p.x - e.x;
         const dy = p.y - e.y;
         const dist = Math.hypot(dx, dy);
-        if (dist < p.radius + e.radius) {
-          p.hitCooldowns[e.id] = 0.25;
-          const nx = dist > 0.001 ? dx / dist : 1;
+        const minDist = p.radius + e.radius;
+
+        if (dist < minDist) {
+          p.hitCooldowns[e.id] = 0.22;
+          const overlap = minDist - dist;
+          const nx = dist > 0.001 ? dx / dist : 1; // нормаль от сущности к Пиле
           const ny = dist > 0.001 ? dy / dist : 0;
-          const dot = p.vx * nx + p.vy * ny;
-          if (dot < 0) {
-            p.vx -= 2 * dot * nx;
-            p.vy -= 2 * dot * ny;
-          }
+          const entityMass = e.mass || 1;
 
-          if (e.pushable) {
-            e.vx -= nx * 45;
-            e.vy -= ny * 45;
-          }
-
+          // Считаем урон от столкновения с врагом
           if (e.team !== p.team) {
             const enemyTotalHp = e.hp + (e.shield || 0);
             if (enemyTotalHp < p.hp) {
@@ -665,12 +714,65 @@ function updateProjectiles(dt) {
               e.shield = 0;
             } else {
               applyDamage(e, p.hp, false);
-              if (!e.isBuilding) {
-                e.x = clamp(e.x - nx * 18, e.radius, W - e.radius);
-                e.y = clamp(e.y - ny * 18, e.radius, H - e.radius);
-              }
               p.hp = 0;
             }
+          }
+
+          if (p.hp <= 0) break;
+
+          // Если враг умер от удара — Пила не тормозит и не отскакивает, летит дальше
+          if (e.hp <= 0) continue;
+
+          // 1. Тяжёлые или неподвижные объекты (e.mass >= sawMass: Мономёт, Тележка) -> Пила отскакивает с полной скоростью
+          if (entityMass >= sawMass || (e.isBuilding && !e.pushable)) {
+            p.x = clamp(p.x + nx * (overlap + 1.0), p.radius, W - p.radius);
+            p.y = clamp(p.y + ny * (overlap + 1.0), p.radius, H - p.radius);
+
+            const dot = p.vx * nx + p.vy * ny;
+            if (dot < 0) {
+              p.vx -= 2 * dot * nx;
+              p.vy -= 2 * dot * ny;
+              keepSawConstantSpeed(p);
+            }
+
+            // Если это Тележка — передаём ей толчок в сторону удара (-nx, -ny)
+            if (e.pushable) {
+              e.vx -= nx * 55;
+              e.vy -= ny * 55;
+              e.moveTimer = Math.max(e.moveTimer || 0, 1.2);
+            }
+          }
+          // 2. Лёгкие юниты (e.mass < sawMass: Миньоны, Купидон) -> Пила выталкивает юнита с пути;
+          //    если юнит упёрся в край арены / здание и не смог сдвинуться — Пила отскакивает без потери скорости
+          else {
+            const oldX = e.x;
+            const oldY = e.y;
+            const neededShift = overlap + 4.0;
+
+            // Толкаем юнита по нормали от Пилы (-nx, -ny) + лёгкий боковой разброс, чтобы раскидывать толпу
+            const sideSign = ((nx * p.vy - ny * p.vx) >= 0) ? 1 : -1;
+            const pushDirX = -nx * 0.82 + (-ny * sideSign) * 0.57;
+            const pushDirY = -ny * 0.82 + (nx * sideSign) * 0.57;
+
+            e.x = clamp(e.x + pushDirX * neededShift, e.radius, W - e.radius);
+            e.y = clamp(e.y + pushDirY * neededShift, e.radius, H - e.radius);
+
+            const actualShift = Math.hypot(e.x - oldX, e.y - oldY);
+            const stuckAtWallOrBuilding = (actualShift < neededShift * 0.5) || isBlockedByStaticBuilding(e);
+
+            if (stuckAtWallOrBuilding) {
+              // Юнит зажат у границы арены или стены здания -> Пила отскакивает с сохранением полной скорости
+              p.x = clamp(p.x + nx * (overlap + 1.5), p.radius, W - p.radius);
+              p.y = clamp(p.y + ny * (overlap + 1.5), p.radius, H - p.radius);
+
+              const dot = p.vx * nx + p.vy * ny;
+              if (dot < 0) {
+                p.vx -= 2 * dot * nx;
+                p.vy -= 2 * dot * ny;
+                keepSawConstantSpeed(p);
+              }
+            }
+            // Если юнит свободно отодвинулся — Пила продолжает движение с прежней скоростью и направлением!
           }
           break;
         }
@@ -719,7 +821,6 @@ function updateProjectiles(dt) {
 
       for (const e of entities) {
         if (e.team !== p.team && Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + 4) {
-          // Шипы поглощаются щитом Обёртки (pierceShield = false)
           applyDamage(e, p.dmg, false);
           projectiles.splice(i, 1);
           break;
@@ -787,7 +888,6 @@ function updateProjectiles(dt) {
         }
       }
 
-      // При падении снаряд запускает волну трещин краски, которая наносит урон врагам на своём пути
       if (p.t >= 1) {
         waves.push({
           team: p.team,
@@ -806,7 +906,7 @@ function updateProjectiles(dt) {
   }
 }
 
-// ================= ВОЛНЫ КРАСКИ МОНОМЁТА (ТРЕЩИНЫ С ЗАТУХАЮЩИМ УРОНОМ) =================
+// ================= ВОЛНЫ КРАСКИ МОНОМЁТА =================
 function updateWaves(dt) {
   for (let i = waves.length - 1; i >= 0; i--) {
     const w = waves[i];
@@ -832,7 +932,6 @@ function updateWaves(dt) {
         const cellX = (nc + 0.5) * CELL;
         const cellY = (nr + 0.5) * CELL;
 
-        // Проверяем столкновение трещины с наземными юнитами и зданиями
         let blockedByUnit = false;
         for (const e of entities) {
           if (e.flying || e.hp <= 0) continue;
@@ -849,7 +948,6 @@ function updateWaves(dt) {
 
           if (hit) {
             blockedByUnit = true;
-            // Если это враг и он ещё не получал урон от этого взрыва — наносим урон с затуханием от центра
             if (e.team !== w.team && !w.hitEntities.includes(e.id)) {
               w.hitEntities.push(e.id);
               const falloff = 1 - 0.65 * (r / w.maxRadius);
