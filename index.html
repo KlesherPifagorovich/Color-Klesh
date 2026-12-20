@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://w3.org viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎨</text></svg>">
   <script>
     const mqttScript = document.createElement('script');
-    mqttScript.src = 'https://' + 'unpkg.com/' + 'mqtt' + '/dist/mqtt.min.js';
+    mqttScript.src = 'https://' + 'unpkg.com' + '/mqtt' + '/dist/mqtt.min.js';
     document.head.appendChild(mqttScript);
   </script>
   <style>
@@ -74,6 +74,7 @@
       cursor: pointer;
       color: #fff;
       background: #3742fa;
+      flex-shrink: 0;
     }
 
     .btn:disabled {
@@ -98,9 +99,12 @@
     .join-row {
       display: flex;
       gap: 8px;
+      width: 100%;
+      box-sizing: border-box;
     }
 
     .join-row input {
+      min-width: 0;
       flex: 1;
       background: #0f121d;
       border: 1px solid #3c466b;
@@ -110,7 +114,7 @@
       font-weight: 700;
       text-align: center;
       text-transform: uppercase;
-      padding: 10px;
+      padding: 10px 8px;
       letter-spacing: 2px;
     }
 
@@ -206,7 +210,7 @@
       line-height: 1.2;
     }
 
-    /* ================= ИГРОВОЙ ЭКРАН (БЕЗ ПРОКРУТКИ НА ПК И ТЕЛЕФОНЕ) ================= */
+    /* ================= ИГРОВОЙ ЭКРАН ================= */
     #gameScreen {
       padding: 6px 8px;
       justify-content: space-between;
@@ -231,6 +235,12 @@
       gap: 6px;
     }
 
+    .hud-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
     .timer-badge {
       background: #1e2438;
       border: 1px solid #384366;
@@ -250,7 +260,7 @@
       color: #fff;
       border-radius: 7px;
       padding: 2px 8px;
-      font-size: 14px;
+      font-size: 13px;
       cursor: pointer;
     }
 
@@ -268,7 +278,6 @@
       background: #3742fa;
     }
 
-    /* Контейнер арены автоматически сжимается по высоте окна, сохраняя пропорции 360:720 (1:2) */
     #arenaWrap {
       position: relative;
       flex: 1 1 auto;
@@ -290,16 +299,18 @@
       touch-action: none;
     }
 
-    /* Всплывающая эмоция на поле */
+    /* Всплывающий кастомный стикер на поле */
     .emote-popup {
       position: absolute;
       left: 50%;
       transform: translateX(-50%);
-      font-size: 40px;
-      background: rgba(20, 24, 38, 0.9);
+      background: rgba(20, 24, 38, 0.92);
       border: 2px solid #ffa502;
       border-radius: 16px;
-      padding: 4px 12px;
+      padding: 6px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       pointer-events: none;
       z-index: 15;
     }
@@ -351,7 +362,7 @@
       flex-shrink: 0;
     }
 
-    /* Мгновенное всплывающее меню выбора эмоций (без анимаций и задержек) */
+    /* Мгновенное всплывающее меню выбора SVG-эмоций */
     .emote-picker-popup {
       display: none;
       position: absolute;
@@ -359,7 +370,7 @@
       right: 0;
       background: #1b2033;
       border: 2px solid #ffa502;
-      border-radius: 12px;
+      border-radius: 14px;
       padding: 6px;
       gap: 6px;
       z-index: 30;
@@ -367,12 +378,15 @@
 
     .emote-picker-popup button {
       background: #272f4b;
-      border: none;
-      border-radius: 8px;
-      font-size: 24px;
-      width: 42px;
-      height: 42px;
+      border: 1px solid #3c466b;
+      border-radius: 10px;
+      width: 46px;
+      height: 46px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       cursor: pointer;
+      padding: 2px;
     }
 
     .hand-container {
@@ -470,7 +484,6 @@
       text-shadow: 0 1px 2px #000;
     }
 
-    /* ================= ЭКРАН КОНЦА МАТЧА ================= */
     .end-actions {
       display: flex;
       flex-direction: column;
@@ -524,7 +537,10 @@
         <span id="bluePctText" style="color:#70a1ff;">Синие: 50%</span>
         <span id="timerText" class="timer-badge">3:00</span>
         <span id="redPctText" style="color:#ff6b81;">Красные: 50%</span>
-        <button class="fs-btn" title="Во весь экран" onclick="toggleFullscreen()">⛶</button>
+        <div class="hud-actions">
+          <button class="fs-btn" title="Во весь экран" onclick="toggleFullscreen()">⛶</button>
+          <button class="fs-btn" style="border-color:#ff4757; color:#ff6b81;" title="Выйти из боя" onclick="leaveMatchToMenu()">✕</button>
+        </div>
       </div>
       <div class="score-bar">
         <div id="scoreFill" class="score-fill"></div>
@@ -536,12 +552,7 @@
     </div>
 
     <div class="bottom-hud">
-      <div id="emotePickerPopup" class="emote-picker-popup">
-        <button onclick="sendEmote('👍')">👍</button>
-        <button onclick="sendEmote('😂')">😂</button>
-        <button onclick="sendEmote('😡')">😡</button>
-        <button onclick="sendEmote('😭')">😭</button>
-      </div>
+      <div id="emotePickerPopup" class="emote-picker-popup"></div>
 
       <div class="deck-controls-row">
         <div class="side-widget">
