@@ -94,6 +94,12 @@ function startMatch() {
   showScreen('gameScreen');
   initEmotePicker();
 
+  // Кнопка выхода ✕ в верхнем HUD видна только при тренировке с ботом
+  const exitBtn = document.getElementById('botExitBtn');
+  if (exitBtn) {
+    exitBtn.style.display = isBotMode ? 'inline-block' : 'none';
+  }
+
   grid = Array.from({ length: ROWS }, (_, r) =>
     Array.from({ length: COLS }, () => (r >= ROWS / 2 ? 1 : 2))
   );
@@ -278,16 +284,15 @@ function applyClientState(st) {
     const vx = e.vx !== undefined ? -e.vx : 0;
     const vy = e.vy !== undefined ? -e.vy : 0;
 
-    // Зеркалим точные границы площадки здания 4x4 для клиента
-    const clientC0 = e.c0 !== undefined ? (COLS - e.c0 - (e.footprint || 4)) : undefined;
-    const clientR0 = e.r0 !== undefined ? (ROWS - e.r0 - (e.footprint || 4)) : undefined;
+    const c0 = e.c0 !== undefined ? COLS - e.c0 - e.footprint : undefined;
+    const r0 = e.r0 !== undefined ? ROWS - e.r0 - e.footprint : undefined;
 
     const prev = prevMap.get(e.id);
     if (prev && Math.hypot(targetX - prev.x, targetY - prev.y) < 120) {
       return {
         ...e,
-        c0: clientC0,
-        r0: clientR0,
+        c0,
+        r0,
         x: prev.x,
         y: prev.y,
         angle: prev.angle !== undefined ? prev.angle : targetAngle,
@@ -301,8 +306,8 @@ function applyClientState(st) {
 
     return {
       ...e,
-      c0: clientC0,
-      r0: clientR0,
+      c0,
+      r0,
       x: targetX,
       y: targetY,
       angle: targetAngle,
@@ -359,13 +364,6 @@ function updateClientInterpolation(dt) {
     if (e.targetX === undefined) continue;
     const spec = CARDS[e.cardId];
 
-    // Неподвижные здания (Мономёт) не интерполируем сдвигом
-    if (e.isBuilding && !e.pushable) {
-      e.x = e.targetX;
-      e.y = e.targetY;
-      continue;
-    }
-
     e.targetX = clamp(e.targetX + (e.vx || 0) * dt, 0, W);
     e.targetY = clamp(e.targetY + (e.vy || 0) * dt, 0, H);
 
@@ -403,6 +401,11 @@ function gameLoop(now) {
   const dt = Math.min(0.05, rawDt);
   lastFrame = now;
 
+  if (!isHost && !isBotMode && lastHostPacketTime > 0 && (now - lastHostPacketTime) > 4000) {
+    handleOpponentLeft(true);
+    return;
+  }
+
   const regenRate = isOvertime ? 1.5 : 0.75;
   if (elixir < 10) {
     elixir = Math.min(10, elixir + rawDt * regenRate);
@@ -431,11 +434,6 @@ function gameLoop(now) {
       }
     }
   } else {
-    // Если от создателя комнаты нет пакетов STATE дольше 4 секунд — завершаем бой
-    if (!isBotMode && lastHostPacketTime > 0 && (now - lastHostPacketTime) > 4000) {
-      handleOpponentLeft(true);
-      return;
-    }
     updateClientInterpolation(dt);
   }
 
@@ -643,7 +641,7 @@ function renderArena(dt) {
       ctx.ellipse(iso.x, iso.y + 18 * sc, r * 1.1, r * 0.55, 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
       ctx.fill();
-    } else if (!e.isBuilding || e.pushable) {
+    } else {
       ctx.beginPath();
       ctx.ellipse(iso.x, iso.y + r * 0.45, r * 1.05, r * 0.65, 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -656,17 +654,14 @@ function renderArena(dt) {
     let iconY = drawY - (e.flying ? 0 : 5 * sc);
 
     if (e.isBuilding && !e.pushable) {
-      // Мономёт 4×4: используем точные границы (c0, r0) без вызова getFootprintBounds от центра (избегаем сдвига на +1 клетку)
-      const fp = e.footprint || 4;
-      const c0 = e.c0 !== undefined ? e.c0 : Math.round(e.x / CELL - fp / 2);
-      const r0 = e.r0 !== undefined ? e.r0 : Math.round(e.y / CELL - fp / 2);
-      const c1 = c0 + fp - 1;
-      const r1 = r0 + fp - 1;
+      const b = (e.c0 !== undefined && e.r0 !== undefined)
+        ? { c0: e.c0, r0: e.r0, c1: e.c0 + e.footprint - 1, r1: e.r0 + e.footprint - 1 }
+        : getFootprintBounds(e.x - 0.01, e.y - 0.01, e.footprint);
 
-      const p1 = toIso(c0 * CELL + 2, r0 * CELL + 2);
-      const p2 = toIso((c1 + 1) * CELL - 2, r0 * CELL + 2);
-      const p3 = toIso((c1 + 1) * CELL - 2, (r1 + 1) * CELL - 2);
-      const p4 = toIso(c0 * CELL + 2, (r1 + 1) * CELL - 2);
+      const p1 = toIso(b.c0 * CELL + 2, b.r0 * CELL + 2);
+      const p2 = toIso((b.c1 + 1) * CELL - 2, b.r0 * CELL + 2);
+      const p3 = toIso((b.c1 + 1) * CELL - 2, (b.r1 + 1) * CELL - 2);
+      const p4 = toIso(b.c0 * CELL + 2, (b.r1 + 1) * CELL - 2);
       const wallH = 14 * sc;
 
       ctx.beginPath();
@@ -691,8 +686,7 @@ function renderArena(dt) {
       ctx.fill();
       ctx.stroke();
 
-      // Геометрический центр квадрата 4×4: (c0 + 2) * CELL, (r0 + 2) * CELL
-      const centerIso = toIso((c0 + fp / 2) * CELL, (r0 + fp / 2) * CELL);
+      const centerIso = toIso((b.c0 + e.footprint / 2) * CELL, (b.r0 + e.footprint / 2) * CELL);
       iconX = centerIso.x;
       iconY = centerIso.y - wallH;
 
@@ -823,7 +817,7 @@ function renderArena(dt) {
     }
   });
 
-  // 6. Счёт и таймер
+  // 6. Обновляем DOM-счёт и таймер только при изменении
   const { blueExact } = calcExactScore();
   const bluePct = Math.round(blueExact);
   if (bluePct !== lastRenderedBluePct) {
