@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://w3.org viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎨</text></svg>">
   <script>
     const mqttScript = document.createElement('script');
-    mqttScript.src = 'https://' + 'unpkg.com' + '/mqtt' + '/dist/mqtt.min.js';
+    mqttScript.src = 'https://' + 'unpkg.com' + 'mqtt' + '/dist/mqtt.min.js';
     document.head.appendChild(mqttScript);
   </script>
   <style>
@@ -235,12 +235,6 @@
       gap: 6px;
     }
 
-    .hud-actions {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-
     .timer-badge {
       background: #1e2438;
       border: 1px solid #384366;
@@ -299,7 +293,6 @@
       touch-action: none;
     }
 
-    /* Всплывающий кастомный стикер на поле */
     .emote-popup {
       position: absolute;
       left: 50%;
@@ -362,7 +355,6 @@
       flex-shrink: 0;
     }
 
-    /* Мгновенное всплывающее меню выбора SVG-эмоций */
     .emote-picker-popup {
       display: none;
       position: absolute;
@@ -537,10 +529,7 @@
         <span id="bluePctText" style="color:#70a1ff;">Синие: 50%</span>
         <span id="timerText" class="timer-badge">3:00</span>
         <span id="redPctText" style="color:#ff6b81;">Красные: 50%</span>
-        <div class="hud-actions">
-          <button class="fs-btn" title="Во весь экран" onclick="toggleFullscreen()">⛶</button>
-          <button class="fs-btn" style="border-color:#ff4757; color:#ff6b81;" title="Выйти из боя" onclick="leaveMatchToMenu()">✕</button>
-        </div>
+        <button class="fs-btn" title="Во весь экран" onclick="toggleFullscreen()">⛶</button>
       </div>
       <div class="score-bar">
         <div id="scoreFill" class="score-fill"></div>
