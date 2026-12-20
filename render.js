@@ -1,10 +1,43 @@
-// ================= ОТРИСОВКА, ВВОД И СИНХРОНИЗАЦИЯ =================
+// ================= ПСЕВДО-3D ПРОЕКЦИЯ, ВВОД И СИНХРОНИЗАЦИЯ =================
 const canvas = document.getElementById('arena');
 const ctx = canvas.getContext('2d');
 
-let mouseX = -100;
-let mouseY = -100;
-let mouseOnCanvas = false;
+// Параметры 2.5D перспективы (наклон арены как в Clash Royale)
+const TOP_SCALE = 0.76;   // Ширина дальнего края поля (76% от ближнего)
+const MARGIN_TOP = 34;    // Отступ сверху под высоту зданий/юнитов
+const MARGIN_BOT = 12;    // Отступ снизу под объёмную кромку арены
+
+let pointerX = -100;
+let pointerY = -100;
+let pointerActive = false;
+let isTouchDragging = false;
+
+// Перевод логических координат арены (0..W, 0..H) в экранные 2.5D координаты Canvas
+function toIso(x, y) {
+  const t = clamp(y / H, 0, 1);
+  // Нелинейное сжатие глубины делает дальние клетки визуально короче
+  const depthT = Math.pow(t, 1.15);
+  const scale = TOP_SCALE + (1 - TOP_SCALE) * depthT;
+  const isoY = MARGIN_TOP + depthT * (H - MARGIN_TOP - MARGIN_BOT);
+  const isoX = W / 2 + (x - W / 2) * scale;
+  return { x: isoX, y: isoY, scale };
+}
+
+// Обратный перевод касания/клика на экране в логические координаты арены (0..W, 0..H)
+function fromIso(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const canvasX = (clientX - rect.left) * (W / rect.width);
+  const canvasY = (clientY - rect.top) * (H / rect.height);
+
+  const usableH = H - MARGIN_TOP - MARGIN_BOT;
+  const depthT = clamp((canvasY - MARGIN_TOP) / usableH, 0, 1);
+  const t = Math.pow(depthT, 1 / 1.15);
+  const y = t * H;
+
+  const scale = TOP_SCALE + (1 - TOP_SCALE) * depthT;
+  const x = W / 2 + (canvasX - W / 2) / scale;
+  return { x, y, inside: canvasY >= MARGIN_TOP - 15 && canvasY <= H && x >= 0 && x <= W };
+}
 
 function startMatch() {
   showScreen('gameScreen');
@@ -15,6 +48,8 @@ function startMatch() {
   projectiles = [];
   waves = [];
   effects = [];
+
+  if (isBotMode) initBotAI();
 
   elixir = 5;
   gameTime = 180;
@@ -62,6 +97,27 @@ function renderHand() {
   }
 }
 
+function tryDeploySelectedCard(x, y) {
+  if (!gameRunning || selectedSlot < 0) return;
+  const cardId = hand[selectedSlot];
+  const card = CARDS[cardId];
+  if (!card || elixir < card.cost) return;
+  if (!canPlaceCard(myTeam, cardId, x, y)) return;
+
+  if (isHost) {
+    const ok = handlePlayCard(1, cardId, x, y);
+    if (!ok) return;
+  } else {
+    sendNet({ type: 'PLAY_CARD', cardId, x, y });
+  }
+
+  elixir -= card.cost;
+  drawQueue.push(cardId);
+  hand[selectedSlot] = drawQueue.shift();
+  renderHand();
+}
+
+// Клавиатура (ПК)
 window.addEventListener('keydown', (e) => {
   if (!gameRunning) return;
   if (e.key >= '1' && e.key <= '4') {
@@ -73,15 +129,16 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// Мышь (ПК)
 canvas.addEventListener('mousemove', (e) => {
-  const rect = canvas.getBoundingClientRect();
-  mouseX = e.clientX - rect.left;
-  mouseY = e.clientY - rect.top;
-  mouseOnCanvas = true;
+  const pos = fromIso(e.clientX, e.clientY);
+  pointerX = pos.x;
+  pointerY = pos.y;
+  pointerActive = pos.inside;
 });
 
 canvas.addEventListener('mouseleave', () => {
-  mouseOnCanvas = false;
+  pointerActive = false;
 });
 
 canvas.addEventListener('contextmenu', (e) => {
@@ -91,28 +148,41 @@ canvas.addEventListener('contextmenu', (e) => {
 });
 
 canvas.addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || !gameRunning || selectedSlot < 0) return;
-  const rect = canvas.getBoundingClientRect();
-  const clickX = e.clientX - rect.left;
-  const clickY = e.clientY - rect.top;
-
-  const cardId = hand[selectedSlot];
-  const card = CARDS[cardId];
-  if (!card || elixir < card.cost) return;
-
-  if (!canPlaceCard(myTeam, cardId, clickX, clickY)) return;
-
-  elixir -= card.cost;
-  drawQueue.push(cardId);
-  hand[selectedSlot] = drawQueue.shift();
-  renderHand();
-
-  if (isHost) {
-    handlePlayCard(1, cardId, clickX, clickY);
-  } else {
-    sendNet({ type: 'PLAY_CARD', cardId, x: clickX, y: clickY });
-  }
+  if (e.button !== 0) return;
+  const pos = fromIso(e.clientX, e.clientY);
+  if (pos.inside) tryDeploySelectedCard(pos.x, pos.y);
 });
+
+// Сенсорное управление (Телефон / Планшет)
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 0) return;
+  const touch = e.touches[0];
+  const pos = fromIso(touch.clientX, touch.clientY);
+  pointerX = pos.x;
+  pointerY = pos.y;
+  pointerActive = pos.inside;
+  isTouchDragging = true;
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (!isTouchDragging || e.touches.length === 0) return;
+  const touch = e.touches[0];
+  const pos = fromIso(touch.clientX, touch.clientY);
+  pointerX = pos.x;
+  pointerY = pos.y;
+  pointerActive = pos.inside;
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  if (isTouchDragging && pointerActive) {
+    tryDeploySelectedCard(pointerX, pointerY);
+  }
+  isTouchDragging = false;
+  pointerActive = false;
+}, { passive: false });
 
 function applyClientState(st) {
   grid = st.grid.slice().reverse().map((row) => row.slice().reverse());
@@ -139,7 +209,6 @@ function gameLoop(now) {
   const dt = Math.min(0.05, rawDt);
   lastFrame = now;
 
-  // Реген эликсира считается по реальному времени (rawDt), чтобы пролаги не воровали эликсир
   const regenRate = isOvertime ? 1.5 : 0.75;
   if (elixir < 10) {
     elixir = Math.min(10, elixir + rawDt * regenRate);
@@ -157,13 +226,15 @@ function gameLoop(now) {
 
   if (isHost) {
     updateHost(dt);
-    netTimer += dt;
-    if (netTimer >= 0.055) {
-      netTimer = 0;
-      sendNet({
-        type: 'STATE',
-        state: { grid, entities, projectiles, gameTime, isOvertime }
-      });
+    if (!isBotMode) {
+      netTimer += dt;
+      if (netTimer >= 0.055) {
+        netTimer = 0;
+        sendNet({
+          type: 'STATE',
+          state: { grid, entities, projectiles, gameTime, isOvertime }
+        });
+      }
     }
   }
 
@@ -171,21 +242,54 @@ function gameLoop(now) {
   requestAnimationFrame(gameLoop);
 }
 
-// Отрисовка циркулярной пилы
+// Рисуем перспективный многоугольник прямоугольной области поля
+function drawIsoRect(c0, r0, c1, r1, fill, stroke, lineWidth = 1) {
+  const p1 = toIso(c0 * CELL, r0 * CELL);
+  const p2 = toIso((c1 + 1) * CELL, r0 * CELL);
+  const p3 = toIso((c1 + 1) * CELL, (r1 + 1) * CELL);
+  const p4 = toIso(c0 * CELL, (r1 + 1) * CELL);
+
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.lineTo(p3.x, p3.y);
+  ctx.lineTo(p4.x, p4.y);
+  ctx.closePath();
+
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
 function drawCircularSaw(p) {
+  const iso = toIso(p.x, p.y);
+  const r = p.radius * iso.scale;
+
+  // Тень под пилой
+  ctx.beginPath();
+  ctx.ellipse(iso.x, iso.y + 4 * iso.scale, r * 0.95, r * 0.55, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fill();
+
   ctx.save();
-  ctx.translate(p.x, p.y);
+  ctx.translate(iso.x, iso.y);
   ctx.rotate(performance.now() / 45);
 
   const teeth = 12;
-  const outerR = p.radius;
-  const innerR = p.radius * 0.72;
+  const outerR = r;
+  const innerR = r * 0.72;
   ctx.beginPath();
   for (let i = 0; i < teeth * 2; i++) {
-    const r = i % 2 === 0 ? outerR : innerR;
+    const rad = i % 2 === 0 ? outerR : innerR;
     const a = (i * Math.PI) / teeth;
-    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
   }
   ctx.closePath();
   ctx.fillStyle = '#dfe4ea';
@@ -194,59 +298,105 @@ function drawCircularSaw(p) {
   ctx.strokeStyle = '#2f3542';
   ctx.stroke();
 
-  // Центральный диск цвета команды
   ctx.beginPath();
-  ctx.arc(0, 0, p.radius * 0.42, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
   ctx.fillStyle = p.team === 1 ? '#3742fa' : '#ff4757';
   ctx.fill();
   ctx.strokeStyle = '#fff';
   ctx.stroke();
   ctx.restore();
 
-  // Полоска HP пилы
   if (p.hp !== undefined && p.maxHp) {
-    const barW = 28;
-    const barY = p.y - p.radius - 8;
+    const barW = 28 * iso.scale;
+    const barY = iso.y - r - 8 * iso.scale;
     ctx.fillStyle = '#000';
-    ctx.fillRect(p.x - barW / 2, barY, barW, 4);
+    ctx.fillRect(iso.x - barW / 2, barY, barW, 4);
     ctx.fillStyle = '#ffa502';
-    ctx.fillRect(p.x - barW / 2, barY, barW * clamp(p.hp / p.maxHp, 0, 1), 4);
+    ctx.fillRect(iso.x - barW / 2, barY, barW * clamp(p.hp / p.maxHp, 0, 1), 4);
   }
 }
 
 function renderArena(dt) {
   ctx.clearRect(0, 0, W, H);
 
-  // 1. Сетка 24 x 48 клеток
+  // Фон за пределами 3D-арены (глубокий тёмный контраст)
+  ctx.fillStyle = '#141722';
+  ctx.fillRect(0, 0, W, H);
+
+  // Объёмная передняя и боковые кромки арены (толщина плиты 10px)
+  const tl = toIso(0, 0);
+  const tr = toIso(W, 0);
+  const br = toIso(W, H);
+  const bl = toIso(0, H);
+
+  ctx.beginPath();
+  ctx.moveTo(bl.x, bl.y);
+  ctx.lineTo(br.x, br.y);
+  ctx.lineTo(br.x, br.y + 10);
+  ctx.lineTo(bl.x, bl.y + 10);
+  ctx.closePath();
+  ctx.fillStyle = '#18204a';
+  ctx.fill();
+
+  // 1. Перспективная сетка 24 x 48 клеток
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      ctx.fillStyle = grid[r][c] === 1 ? '#293578' : '#782632';
-      ctx.fillRect(c * CELL, r * CELL, CELL - 0.5, CELL - 0.5);
+      const isBlue = grid[r][c] === 1;
+      // Лёгкий шахматный оттенок делает сетку читаемой и объёмной
+      const checker = (r + c) % 2 === 0;
+      const fill = isBlue
+        ? (checker ? '#2d3b87' : '#263275')
+        : (checker ? '#852937' : '#75222f');
+      drawIsoRect(c, r, c, r, fill, 'rgba(0,0,0,0.12)', 0.5);
     }
   }
 
-  // 2. Предпросмотр площадки при наведении мыши
-  if (mouseOnCanvas && selectedSlot >= 0 && hand[selectedSlot]) {
+  // Линия центра поля
+  const midL = toIso(0, H / 2);
+  const midR = toIso(W, H / 2);
+  ctx.beginPath();
+  ctx.moveTo(midL.x, midL.y);
+  ctx.lineTo(midR.x, midR.y);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Внешняя рамка арены
+  ctx.beginPath();
+  ctx.moveTo(tl.x, tl.y);
+  ctx.lineTo(tr.x, tr.y);
+  ctx.lineTo(br.x, br.y);
+  ctx.lineTo(bl.x, bl.y);
+  ctx.closePath();
+  ctx.strokeStyle = '#4b5587';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // 2. Предпросмотр площадки при наведении мыши или удержании пальца
+  if (pointerActive && selectedSlot >= 0 && hand[selectedSlot]) {
     const card = CARDS[hand[selectedSlot]];
-    const valid = canPlaceCard(myTeam, card.id, mouseX, mouseY) && elixir >= card.cost;
+    const valid = canPlaceCard(myTeam, card.id, pointerX, pointerY) && elixir >= card.cost;
 
     if (card.footprint > 0) {
-      const { c0, r0, r1 } = getFootprintBounds(mouseX, mouseY, card.footprint);
-      ctx.fillStyle = valid ? 'rgba(46, 213, 115, 0.35)' : 'rgba(255, 71, 87, 0.4)';
-      ctx.strokeStyle = valid ? '#2ed573' : '#ff4757';
-      ctx.lineWidth = 2;
-      ctx.fillRect(c0 * CELL, r0 * CELL, card.footprint * CELL, card.footprint * CELL);
-      ctx.strokeRect(c0 * CELL, r0 * CELL, card.footprint * CELL, card.footprint * CELL);
+      const { c0, r0, c1, r1 } = getFootprintBounds(pointerX, pointerY, card.footprint);
+      drawIsoRect(
+        c0, r0, c1, r1,
+        valid ? 'rgba(46, 213, 115, 0.38)' : 'rgba(255, 71, 87, 0.42)',
+        valid ? '#2ed573' : '#ff4757',
+        2
+      );
 
-      // Для Трёх ракет подсвечиваем 2 выпирающие по бокам клетки снизу площадки
       if (card.id === 'rockets') {
-        ctx.fillStyle = valid ? 'rgba(255, 165, 2, 0.45)' : 'rgba(255, 71, 87, 0.25)';
-        if (c0 - 1 >= 0) ctx.fillRect((c0 - 1) * CELL, r1 * CELL, CELL, CELL);
-        if (c0 + 5 < COLS) ctx.fillRect((c0 + 5) * CELL, r1 * CELL, CELL, CELL);
+        const sideFill = valid ? 'rgba(255, 165, 2, 0.48)' : 'rgba(255, 71, 87, 0.28)';
+        if (c0 - 1 >= 0) drawIsoRect(c0 - 1, r1, c0 - 1, r1, sideFill, '#ffa502', 1.5);
+        if (c0 + 5 < COLS) drawIsoRect(c0 + 5, r1, c0 + 5, r1, sideFill, '#ffa502', 1.5);
       }
     } else if (card.radiusCells) {
+      const iso = toIso(pointerX, pointerY);
+      const rx = card.radiusCells * CELL * iso.scale;
+      const ry = rx * 0.78;
       ctx.beginPath();
-      ctx.arc(mouseX, mouseY, card.radiusCells * CELL, 0, Math.PI * 2);
+      ctx.ellipse(iso.x, iso.y, rx, ry, 0, 0, Math.PI * 2);
       ctx.fillStyle = valid ? 'rgba(46, 213, 115, 0.22)' : 'rgba(255, 71, 87, 0.25)';
       ctx.strokeStyle = valid ? '#2ed573' : '#ff4757';
       ctx.lineWidth = 2;
@@ -259,8 +409,11 @@ function renderArena(dt) {
   for (let i = effects.length - 1; i >= 0; i--) {
     const ef = effects[i];
     ef.ttl -= dt;
+    const iso = toIso(ef.x, ef.y);
+    const rx = ef.r * iso.scale;
+    const ry = rx * 0.78;
     ctx.beginPath();
-    ctx.arc(ef.x, ef.y, ef.r, 0, Math.PI * 2);
+    ctx.ellipse(iso.x, iso.y, rx, ry, 0, 0, Math.PI * 2);
     if (ef.type === 'shield_wave') {
       ctx.fillStyle = 'rgba(112, 161, 255, 0.25)';
       ctx.strokeStyle = '#70a1ff';
@@ -273,117 +426,160 @@ function renderArena(dt) {
     if (ef.ttl <= 0) effects.splice(i, 1);
   }
 
-  // 4. Юниты и строения (земля снизу, воздух сверху)
-  const sortedEntities = [...entities].sort((a, b) => (a.flying === b.flying ? 0 : a.flying ? 1 : -1));
+  // 4. Юниты и строения (сортировка по глубине Y и высоте полёта для корректного перекрытия)
+  const sortedEntities = [...entities].sort((a, b) => {
+    if (a.flying !== b.flying) return a.flying ? 1 : -1;
+    return a.y - b.y;
+  });
 
   sortedEntities.forEach((e) => {
     const spec = CARDS[e.cardId];
     const isBlue = e.team === 1;
     const baseColor = isBlue ? '#3742fa' : '#ff4757';
+    const darkSideColor = isBlue ? '#1e279e' : '#a82230';
+    const iso = toIso(e.x, e.y);
+    const sc = iso.scale;
+    const r = e.radius * sc;
 
-    // Тень под летающим драконом
+    // Тень на земле
     if (e.flying) {
       ctx.beginPath();
-      ctx.ellipse(e.x, e.y + 22, e.radius * 1.1, e.radius * 0.55, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.ellipse(iso.x, iso.y + 18 * sc, r * 1.1, r * 0.55, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.ellipse(iso.x, iso.y + r * 0.45, r * 1.05, r * 0.65, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
       ctx.fill();
     }
 
+    // Высота парения для летающих юнитов
+    const liftY = e.flying ? 14 * sc : 0;
+    const drawY = iso.y - liftY;
+
     if (e.isBuilding && !e.pushable) {
-      // Неподвижное здание 4x4 (Мономёт)
+      // Объёмный 3D-блок Мономёта (4x4 клетки + высота стенок)
       const b = getFootprintBounds(e.x, e.y, e.footprint);
-      ctx.fillStyle = baseColor;
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2;
-      ctx.fillRect(b.c0 * CELL + 2, b.r0 * CELL + 2, e.footprint * CELL - 4, e.footprint * CELL - 4);
-      ctx.strokeRect(b.c0 * CELL + 2, b.r0 * CELL + 2, e.footprint * CELL - 4, e.footprint * CELL - 4);
-    } else if (spec.id === 'pyro') {
-      // Пиромеханика без ауры — только крупная модель дракона
-    } else {
+      const p1 = toIso(b.c0 * CELL + 2, b.r0 * CELL + 2);
+      const p2 = toIso((b.c1 + 1) * CELL - 2, b.r0 * CELL + 2);
+      const p3 = toIso((b.c1 + 1) * CELL - 2, (b.r1 + 1) * CELL - 2);
+      const p4 = toIso(b.c0 * CELL + 2, (b.r1 + 1) * CELL - 2);
+      const wallH = 14 * sc;
+
+      // Передняя грань здания
       ctx.beginPath();
-      ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+      ctx.moveTo(p4.x, p4.y);
+      ctx.lineTo(p3.x, p3.y);
+      ctx.lineTo(p3.x, p3.y - wallH);
+      ctx.lineTo(p4.x, p4.y - wallH);
+      ctx.closePath();
+      ctx.fillStyle = darkSideColor;
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Крыша здания
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y - wallH);
+      ctx.lineTo(p2.x, p2.y - wallH);
+      ctx.lineTo(p3.x, p3.y - wallH);
+      ctx.lineTo(p4.x, p4.y - wallH);
+      ctx.closePath();
+      ctx.fillStyle = baseColor;
+      ctx.fill();
+      ctx.stroke();
+    } else if (spec.id !== 'pyro') {
+      // Объёмное основание (цилиндр) для наземных юнитов и тележки
+      const cylH = (e.isBuilding ? 8 : 5) * sc;
+      ctx.beginPath();
+      ctx.arc(iso.x, drawY, r, 0, Math.PI * 2);
+      ctx.fillStyle = darkSideColor;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(iso.x, drawY - cylH, r, 0, Math.PI * 2);
       ctx.fillStyle = baseColor;
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = '#fff';
       ctx.stroke();
 
-      // Две противоположные пушки у Тележки
       if (spec.type === 'building_cart') {
         [e.angle, e.angle + Math.PI].forEach((gunAng) => {
           ctx.beginPath();
-          ctx.moveTo(e.x + Math.cos(gunAng) * (e.radius * 0.5), e.y + Math.sin(gunAng) * (e.radius * 0.5));
-          ctx.lineTo(e.x + Math.cos(gunAng) * (e.radius + 7), e.y + Math.sin(gunAng) * (e.radius + 7));
+          ctx.moveTo(iso.x + Math.cos(gunAng) * (r * 0.5), (drawY - cylH) + Math.sin(gunAng) * (r * 0.5));
+          ctx.lineTo(iso.x + Math.cos(gunAng) * (r + 7 * sc), (drawY - cylH) + Math.sin(gunAng) * (r + 7 * sc));
           ctx.strokeStyle = '#ffa502';
-          ctx.lineWidth = 3.5;
+          ctx.lineWidth = 3.5 * sc;
           ctx.stroke();
         });
       }
     }
 
-    // Ореол щита от Обёртки
+    const iconY = e.isBuilding && !e.pushable ? drawY - 14 * sc : drawY - (e.flying ? 0 : 5 * sc);
+
     if (e.shield && e.shield > 0) {
       ctx.beginPath();
-      ctx.arc(e.x, e.y, e.radius + 4, 0, Math.PI * 2);
+      ctx.arc(iso.x, iconY, r + 4 * sc, 0, Math.PI * 2);
       ctx.strokeStyle = '#00d2d3';
       ctx.lineWidth = 2.5;
       ctx.stroke();
     }
 
-    // Иконка (у Пиромеханики увеличена до 56px)
-    ctx.font =
-      spec.id === 'minions'
-        ? '11px sans-serif'
-        : spec.id === 'pyro'
-          ? '56px sans-serif'
-          : '18px sans-serif';
+    const baseFont = spec.id === 'minions' ? 11 : spec.id === 'pyro' ? 54 : 18;
+    ctx.font = `${Math.round(baseFont * sc)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(spec.icon, e.x, e.y);
+    ctx.fillText(spec.icon, iso.x, iconY);
 
     // Полоска HP и Щита
-    const barW = spec.id === 'pyro' ? 46 : Math.max(18, e.radius * 1.6);
-    const barY = e.y - (spec.id === 'pyro' ? 32 : e.radius + 8);
+    const barW = (spec.id === 'pyro' ? 46 : Math.max(18, e.radius * 1.6)) * sc;
+    const barY = iconY - (spec.id === 'pyro' ? 30 * sc : r + 8 * sc);
     ctx.fillStyle = '#000';
-    ctx.fillRect(e.x - barW / 2, barY, barW, 4);
+    ctx.fillRect(iso.x - barW / 2, barY, barW, 4);
     ctx.fillStyle = '#2ed573';
-    ctx.fillRect(e.x - barW / 2, barY, barW * clamp(e.hp / e.maxHp, 0, 1), 4);
+    ctx.fillRect(iso.x - barW / 2, barY, barW * clamp(e.hp / e.maxHp, 0, 1), 4);
 
     if (e.shield && e.shield > 0 && e.maxShield > 0) {
       ctx.fillStyle = '#00d2d3';
-      ctx.fillRect(e.x - barW / 2, barY - 4, barW * clamp(e.shield / e.maxShield, 0, 1), 3);
+      ctx.fillRect(iso.x - barW / 2, barY - 4, barW * clamp(e.shield / e.maxShield, 0, 1), 3);
     }
   });
 
-  // 5. Снаряды
+  // 5. Снаряды с учётом 2.5D перспективы
   projectiles.forEach((p) => {
+    const iso = toIso(p.x, p.y);
+    const sc = iso.scale;
+
     if (p.type === 'saw') {
       drawCircularSaw(p);
     } else if (p.type === 'rocket') {
-      ctx.font = '20px sans-serif';
+      ctx.font = `${Math.round(20 * sc)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('🚀', p.x, p.y);
+      ctx.fillText('🚀', iso.x, iso.y - 10 * sc);
     } else if (p.type === 'spike') {
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.arc(iso.x, iso.y - 5 * sc, 3.5 * sc, 0, Math.PI * 2);
       ctx.fillStyle = '#ffa502';
       ctx.fill();
     } else if (p.type === 'homing_arrow') {
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.arc(iso.x, iso.y - 6 * sc, 4 * sc, 0, Math.PI * 2);
       ctx.fillStyle = '#ff6b81';
       ctx.fill();
     } else if (p.type === 'mortar_shell') {
-      const hOffset = (p.height || 0) * 45;
-      const scale = 1 + (p.height || 0) * 0.8;
+      const hOffset = (p.height || 0) * 55 * sc;
+      const shellScale = (1 + (p.height || 0) * 0.8) * sc;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+      ctx.arc(iso.x, iso.y, 5 * sc, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0,0,0,0.4)';
       ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(p.x, p.y - hOffset, 6 * scale, 0, Math.PI * 2);
+      ctx.arc(iso.x, iso.y - hOffset, 6 * shellScale, 0, Math.PI * 2);
       ctx.fillStyle = p.team === 1 ? '#5352ed' : '#ff4757';
       ctx.fill();
       ctx.strokeStyle = '#fff';
@@ -417,7 +613,7 @@ function showGameOver(bluePct, redPct) {
   } else {
     const blueWon = bluePct > redPct;
     const iWon = (myTeam === 1 && blueWon) || (myTeam === 2 && !blueWon);
-    title.innerText = iWon ? '🎉 Ты победил!' : '💀 Победил друг!';
+    title.innerText = iWon ? '🎉 Ты победил!' : (isBotMode ? '🤖 Победил бот!' : '💀 Победил друг!');
     title.style.color = iWon ? '#2ed573' : '#ff4757';
   }
   document.getElementById('finalScoreText').innerText = `Синие: ${bluePct}% — Красные: ${redPct}%`;
