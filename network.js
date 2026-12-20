@@ -12,37 +12,37 @@ const BASE_MINION_HP = 450;
 const CARDS = {
   cart: {
     id: 'cart', name: 'Тележка', cost: 2, icon: '🛒', type: 'building_cart',
-    footprint: 3,
-    desc: 'Катится на 50% поля, крутится с 2 пушками и стреляет каждые 22.5°',
+    footprint: 3, mass: 10,
+    desc: 'Плавно катится 6 сек, крутится с 2 пушками и упруго толкает всё на пути',
     hp: BASE_CART_HP, dmg: 95, rotSpeed: Math.PI,
-    shootStep: Math.PI / 8
+    shootStep: Math.PI / 8,
+    initialSpeed: 8.5 * CELL,
+    moveDuration: 6.0
   },
   minions: {
     id: 'minions', name: 'Армия миньонов', cost: 3, icon: '👾', type: 'unit_swarm',
-    footprint: 3,
-    desc: '15 миньонов появляются кучно и разбегаются в стороны, идут на врагов',
+    footprint: 3, mass: 1, canHitAir: false,
+    desc: '15 наземных миньонов, сразу разбегаются в стороны и атакуют землю',
     hp: BASE_MINION_HP, dmg: Math.round(BASE_MINION_HP * 0.225),
     speed: 4.5 * CELL, range: 1.3 * CELL, atkSpeed: 2.0,
-    radius: 0.85 * CELL, // Увеличенный хитбокс расталкивает миньонов при спавне
-    flying: false
+    radius: 0.72 * CELL, flying: false
   },
   wrap: {
     id: 'wrap', name: 'Обёртка', cost: 3, icon: '🌯', type: 'spell_shield',
     footprint: 0,
-    desc: 'Щит (~0.65 от HP Тележки) в радиусе 5.5 клеток, обновляется',
-    shieldHp: Math.round(BASE_CART_HP * 0.65), // 1950 HP (нерф в ~1.5 раза)
-    radiusCells: 5.5
+    desc: 'Щит (65% HP Тележки) в радиусе 5.5 клеток, ставится только на союзников',
+    shieldHp: Math.round(BASE_CART_HP * 0.65), radiusCells: 5.5
   },
   monomet: {
     id: 'monomet', name: 'Мономёт', cost: 3, icon: '🔫', type: 'building_mortar',
-    footprint: 4,
-    desc: 'Стреляет навесом из центра на 20 клеток, x4 урон по воздуху и волна краски',
+    footprint: 4, mass: Infinity, canHitAir: true,
+    desc: 'Бессрочная мортира: бьёт на 20 клеток, x4 урон по воздуху и волна краски',
     hp: Math.round(BASE_CART_HP * 1.55), dmg: 420, airMult: 4,
-    rangeCells: 20, atkSpeed: 0.35, lifeTime: 35
+    rangeCells: 20, atkSpeed: 0.35
   },
   cupid: {
     id: 'cupid', name: 'Купидон', cost: 3, icon: '💘', type: 'unit',
-    footprint: 3,
+    footprint: 3, mass: 2, canHitAir: true,
     desc: 'Наземный стрелок: самонаводящиеся стрелы, x1.5 урона по воздуху',
     hp: Math.round(BASE_CART_HP * 1.1),
     dmg: Math.round(BASE_CART_HP * 1.1 * 0.21),
@@ -52,13 +52,13 @@ const CARDS = {
   saw: {
     id: 'saw', name: 'Пила', cost: 3, icon: '⚙️', type: 'spell_saw',
     footprint: 3,
-    desc: 'Быстрая циркулярная пила: летит в центр вражеского тыла и рикошетит',
+    desc: 'Крупная пила (3 клетки): летит в тыл врага и рикошетит',
     hp: Math.round(BASE_CART_HP * 1.2),
-    paintCost: 50, speed: 27 * CELL, radius: 1.1 * CELL
+    paintCost: 50, speed: 27 * CELL, radius: 1.5 * CELL
   },
   pyro: {
     id: 'pyro', name: 'Пиромеханика', cost: 5, icon: '🐉', type: 'unit_dragon',
-    footprint: 3,
+    footprint: 3, mass: 4, canHitAir: true,
     desc: 'Меха-дракон: летающий, дальность 10 кл, сплэш и краска 2.5 кл',
     hp: Math.round(BASE_CART_HP * 1.55),
     dmg: Math.round(BASE_MINION_HP * 0.92),
@@ -85,17 +85,9 @@ let myReady = false;
 let oppReady = false;
 
 // Состояние реванша в конце матча
-let myRematchReady = false;
-let oppRematchReady = false;
+let myRematch = false;
+let oppRematch = false;
 let oppLeftMatch = false;
-
-function toggleFullscreen() {
-  if (!document.fullscreenElement) {
-    document.documentElement.requestFullscreen().catch(() => {});
-  } else {
-    document.exitFullscreen().catch(() => {});
-  }
-}
 
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -115,14 +107,6 @@ function sendNet(payload) {
     payload.sender = myClientId;
     client.publish(roomTopic, JSON.stringify(payload));
   }
-}
-
-function resetLobbyUI() {
-  document.getElementById('createBtn').disabled = false;
-  document.getElementById('joinBtn').disabled = false;
-  document.getElementById('hostInfo').style.display = 'none';
-  document.getElementById('connError').innerText = '';
-  document.getElementById('joinCodeInput').value = '';
 }
 
 function startBotMatch() {
@@ -190,14 +174,19 @@ function connectBroker(code, asHost) {
       showEmotePopup(data.emoji, true);
     } else if (data.type === 'GAME_OVER' && !isHost) {
       showGameOver(data.bluePct, data.redPct);
-    } else if (data.type === 'REMATCH_READY') {
-      oppRematchReady = true;
+    } else if (data.type === 'REMATCH_VOTE') {
+      if (oppLeftMatch) return;
+      oppRematch = true;
+      updateEndScreenStatus();
       checkBothRematch();
-    } else if (data.type === 'REMATCH_START' && !isHost) {
+    } else if (data.type === 'START_REMATCH' && !isHost) {
       initDraft();
       showScreen('draftScreen');
     } else if (data.type === 'PLAYER_LEFT') {
-      handleOpponentLeft();
+      oppLeftMatch = true;
+      myRematch = false;
+      oppRematch = false;
+      updateEndScreenStatus();
     }
   });
 
@@ -283,6 +272,46 @@ function checkBothReady() {
 }
 
 // ================= КОНЕЦ МАТЧА: РЕВАНШ И ВЫХОД =================
+function resetEndScreenUI() {
+  myRematch = false;
+  oppRematch = false;
+  oppLeftMatch = false;
+  const rematchBtn = document.getElementById('rematchBtn');
+  const statusEl = document.getElementById('rematchStatus');
+  if (rematchBtn) {
+    rematchBtn.style.display = 'inline-block';
+    rematchBtn.disabled = false;
+    rematchBtn.innerText = '🔄 Играть ещё';
+  }
+  if (statusEl) {
+    statusEl.innerText = '';
+    statusEl.style.color = '#a4b0be';
+  }
+}
+
+function updateEndScreenStatus() {
+  const rematchBtn = document.getElementById('rematchBtn');
+  const statusEl = document.getElementById('rematchStatus');
+  if (!rematchBtn || !statusEl) return;
+
+  if (oppLeftMatch) {
+    rematchBtn.style.display = 'none';
+    statusEl.style.color = '#ff6b81';
+    statusEl.innerText = 'Соперник покинул игру.';
+    return;
+  }
+
+  if (myRematch && !oppRematch) {
+    rematchBtn.disabled = true;
+    rematchBtn.innerText = '⏳ Ожидание второго игрока...';
+    statusEl.style.color = '#ffa502';
+    statusEl.innerText = 'Ожидание второго игрока...';
+  } else if (!myRematch && oppRematch) {
+    statusEl.style.color = '#2ed573';
+    statusEl.innerText = 'Соперник хочет сыграть ещё!';
+  }
+}
+
 function requestRematch() {
   if (oppLeftMatch) return;
   if (isBotMode) {
@@ -290,38 +319,22 @@ function requestRematch() {
     showScreen('draftScreen');
     return;
   }
-  myRematchReady = true;
-  const btn = document.getElementById('rematchBtn');
-  btn.disabled = true;
-  btn.innerText = '⏳ Ожидание второго игрока...';
-  document.getElementById('endStatusText').innerText = 'Ожидание второго игрока...';
-  sendNet({ type: 'REMATCH_READY' });
+  myRematch = true;
+  updateEndScreenStatus();
+  sendNet({ type: 'REMATCH_VOTE' });
   checkBothRematch();
 }
 
 function checkBothRematch() {
-  if (myRematchReady && oppRematchReady) {
-    if (isHost) {
-      sendNet({ type: 'REMATCH_START' });
-      initDraft();
-      showScreen('draftScreen');
-    }
-  } else if (oppRematchReady && !myRematchReady) {
-    document.getElementById('endStatusText').innerText = 'Соперник хочет сыграть ещё!';
+  if (myRematch && oppRematch && isHost && !oppLeftMatch) {
+    sendNet({ type: 'START_REMATCH' });
+    initDraft();
+    showScreen('draftScreen');
   }
 }
 
-function handleOpponentLeft() {
-  oppLeftMatch = true;
-  myRematchReady = false;
-  oppRematchReady = false;
-  const rematchBtn = document.getElementById('rematchBtn');
-  rematchBtn.style.display = 'none';
-  rematchBtn.disabled = false;
-  document.getElementById('endStatusText').innerText = 'Соперник покинул игру';
-}
-
-function leaveMatch() {
+function leaveMatchToMenu() {
+  gameRunning = false;
   if (!isBotMode) {
     sendNet({ type: 'PLAYER_LEFT' });
     if (client) {
@@ -329,26 +342,55 @@ function leaveMatch() {
       client = null;
     }
   }
-  gameRunning = false;
   isBotMode = false;
-  myRematchReady = false;
-  oppRematchReady = false;
-  oppLeftMatch = false;
-  resetLobbyUI();
+  isHost = false;
+  const createBtn = document.getElementById('createBtn');
+  const joinBtn = document.getElementById('joinBtn');
+  const hostInfo = document.getElementById('hostInfo');
+  const connErr = document.getElementById('connError');
+  if (createBtn) createBtn.disabled = false;
+  if (joinBtn) joinBtn.disabled = false;
+  if (hostInfo) hostInfo.style.display = 'none';
+  if (connErr) connErr.innerText = '';
   showScreen('lobbyScreen');
 }
 
+// ================= МЕНЮ ЭМОЦИЙ =================
+function toggleEmoteMenu(e) {
+  if (e) e.stopPropagation();
+  const popup = document.getElementById('emotePickerPopup');
+  if (!popup) return;
+  popup.style.display = popup.style.display === 'flex' ? 'none' : 'flex';
+}
+
+function closeEmoteMenu() {
+  const popup = document.getElementById('emotePickerPopup');
+  if (popup) popup.style.display = 'none';
+}
+
+document.addEventListener('click', (e) => {
+  const popup = document.getElementById('emotePickerPopup');
+  const toggleBtn = document.getElementById('emoteToggleBtn');
+  if (!popup || popup.style.display !== 'flex') return;
+  if (!popup.contains(e.target) && (!toggleBtn || !toggleBtn.contains(e.target))) {
+    popup.style.display = 'none';
+  }
+});
+
 function sendEmote(emoji) {
+  closeEmoteMenu();
   showEmotePopup(emoji, false);
   sendNet({ type: 'EMOTE', emoji });
 }
 
 function showEmotePopup(emoji, isOpponent) {
   const wrap = document.getElementById('arenaWrap');
+  if (!wrap) return;
   const div = document.createElement('div');
   div.className = 'emote-popup';
   div.innerText = emoji;
-  div.style.top = isOpponent ? '12%' : '78%';
+  div.style.top = isOpponent ? '54px' : 'auto';
+  div.style.bottom = isOpponent ? 'auto' : '18px';
   wrap.appendChild(div);
-  setTimeout(() => div.remove(), 2200);
+  setTimeout(() => div.remove(), 2000);
 }
