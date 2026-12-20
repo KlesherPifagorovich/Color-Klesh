@@ -88,6 +88,13 @@ function getFootprintBounds(x, y, footprint) {
 function canPlaceCard(team, cardId, x, y) {
   const c = CARDS[cardId];
   if (!c) return false;
+
+  // Обёртка (щит) ставится только если в радиусе есть хотя бы одна союзная цель
+  if (c.type === 'spell_shield') {
+    const rPx = c.radiusCells * CELL;
+    return entities.some(e => e.team === team && e.hp > 0 && Math.hypot(e.x - x, e.y - y) <= rPx);
+  }
+
   if (c.footprint === 0) return true;
 
   const { c0, r0, c1, r1 } = getFootprintBounds(x, y, c.footprint);
@@ -156,52 +163,55 @@ function handlePlayCard(team, cardId, x, y) {
   if (!canPlaceCard(team, cardId, x, y)) return false;
   const c = CARDS[cardId];
 
-  // Точный геометрический центр площадки (для Мономёта 4x4 это строго центр 4x4 клеток)
+  // Строго привязываем центр площадки к сетке getFootprintBounds без смещения
   let spawnX = x, spawnY = y;
+  let bounds = null;
   if (c.footprint > 0) {
-    const { c0, r0 } = getFootprintBounds(x, y, c.footprint);
-    spawnX = (c0 + c.footprint / 2) * CELL;
-    spawnY = (r0 + c.footprint / 2) * CELL;
+    bounds = getFootprintBounds(x, y, c.footprint);
+    spawnX = (bounds.c0 + c.footprint / 2) * CELL;
+    spawnY = (bounds.r0 + c.footprint / 2) * CELL;
   }
 
   const onEnemyHalf = (team === 1 && spawnY < H / 2) || (team === 2 && spawnY >= H / 2);
-  const baseDirY = team === 1 ? -1 : 1;
+  let dirY = team === 1 ? -1 : 1;
+  // Обычные карты (например, Мономёт) при высадке на вражеской стороне разворачиваются в сторону нашей базы
+  if (onEnemyHalf) dirY = -dirY;
+  const forwardAngle = dirY === -1 ? -Math.PI / 2 : Math.PI / 2;
 
-  // Базовая инверсия при спавне на вражеской половине (работает для Мономёта и Ракет)
-  const invertedDirY = onEnemyHalf ? -baseDirY : baseDirY;
-
-  // ИСКЛЮЧЕНИЕ: войска и Тележка всегда едут вперёд (к вражескому краю), даже если поставлены на вражеской стороне
-  const unitForwardAngle = baseDirY === -1 ? -Math.PI / 2 : Math.PI / 2;
+  // Исключение: войска (Миньоны, Купидон, Дракон) и Тележка всегда смотрят и едут вперёд (к базе врага)
+  const troopDirY = team === 1 ? -1 : 1;
+  const troopForwardAngle = troopDirY === -1 ? -Math.PI / 2 : Math.PI / 2;
 
   if (c.type === 'building_cart') {
     entities.push({
       id: Math.random(), team, cardId, x: spawnX, y: spawnY,
       hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
-      isBuilding: true, pushable: true, footprint: 3, radius: 1.45 * CELL, flying: false,
-      vx: 0, vy: 0,
-      slideDistLeft: H * 0.50,
-      slideDirY: baseDirY, // Всегда вперёд, без разворота на вражеской половине
-      angle: unitForwardAngle,
+      isBuilding: true, pushable: true, footprint: 3, radius: 1.45 * CELL,
+      mass: c.mass || 10, flying: false, canHitAir: true,
+      vx: 0, vy: troopDirY * c.initialSpeed,
+      moveTimer: c.moveDuration,
+      moveDuration: c.moveDuration,
+      initialSpeed: c.initialSpeed,
+      slideDirY: troopDirY,
+      angle: troopForwardAngle,
       rotAccum: 0
     });
   } else if (c.type === 'unit_swarm') {
-    // 15 миньонов спавнятся компактно внутри площадки 3x3 (влезают в радиус Обёртки),
-    // а затем из-за больших хитбоксов сразу расталкивают друг друга в стороны
-    for (let w = 0; w < 3; w++) {
-      const rowOffset = (w - 1) * 0.75 * CELL * (-baseDirY);
-      for (let k = 0; k < 5; k++) {
-        const spreadW = ((k / 4) - 0.5) * 2.2 * CELL + (Math.random() - 0.5) * 0.25 * CELL;
-        const spreadH = (Math.random() - 0.5) * 0.25 * CELL;
-        const mx = clamp(spawnX + spreadW, c.radius + 2, W - c.radius - 2);
-        const my = clamp(spawnY + rowOffset + spreadH, c.radius + 2, H - c.radius - 2);
-        entities.push({
-          id: Math.random(), team, cardId, x: mx, y: my,
-          hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
-          isBuilding: false, radius: c.radius, flying: false,
-          angle: unitForwardAngle + (Math.random() - 0.5) * 0.35,
-          wanderTimer: 0.8 + Math.random() * 1.2, atkCd: 0.2
-        });
-      }
+    // 15 миньонов спавнятся компактно внутри радиуса Обёртки (5.5 кл), а за счёт увеличенных хитбоксов сразу расталкиваются в стороны
+    for (let i = 0; i < 15; i++) {
+      const ang = (i / 15) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const dist = (0.3 + (i % 3) * 0.55) * CELL;
+      const mx = clamp(spawnX + Math.cos(ang) * dist, c.radius + 2, W - c.radius - 2);
+      const my = clamp(spawnY + Math.sin(ang) * dist, c.radius + 2, H - c.radius - 2);
+      entities.push({
+        id: Math.random(), team, cardId, x: mx, y: my,
+        hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
+        isBuilding: false, radius: c.radius, mass: c.mass || 1,
+        flying: false, canHitAir: false,
+        vx: 0, vy: 0,
+        angle: troopForwardAngle + (Math.random() - 0.5) * 0.4,
+        wanderTimer: 0.8 + Math.random() * 1.2, atkCd: 0.2
+      });
     }
   } else if (c.type === 'spell_shield') {
     const rPx = c.radiusCells * CELL;
@@ -213,18 +223,27 @@ function handlePlayCard(team, cardId, x, y) {
       }
     });
   } else if (c.type === 'building_mortar') {
+    // Геометрический центр здания 4x4: (c0 + 2) * CELL, (r0 + 2) * CELL
+    const centerX = (bounds.c0 + 2) * CELL;
+    const centerY = (bounds.r0 + 2) * CELL;
     entities.push({
-      id: Math.random(), team, cardId, x: spawnX, y: spawnY,
+      id: Math.random(), team, cardId,
+      x: centerX, y: centerY,
+      c0: bounds.c0, r0: bounds.r0,
       hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
-      isBuilding: true, pushable: false, footprint: 4, radius: 2 * CELL, flying: false,
-      dirY: invertedDirY, atkCd: 1.2, lifeTime: c.lifeTime
+      isBuilding: true, pushable: false, footprint: 4, radius: 2 * CELL,
+      mass: Infinity, flying: false, canHitAir: true,
+      vx: 0, vy: 0,
+      dirY, atkCd: 1.2
     });
   } else if (c.type === 'unit' || c.type === 'unit_dragon') {
     entities.push({
       id: Math.random(), team, cardId, x: spawnX, y: spawnY,
       hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
-      isBuilding: false, radius: c.radius, flying: c.flying,
-      angle: unitForwardAngle + (Math.random() - 0.5) * 0.4,
+      isBuilding: false, radius: c.radius, mass: c.mass || 2,
+      flying: c.flying, canHitAir: c.canHitAir !== false,
+      vx: 0, vy: 0,
+      angle: troopForwardAngle + (Math.random() - 0.5) * 0.4,
       wanderTimer: 1.0 + Math.random() * 1.4,
       atkCd: c.firstShotDelay || 0.3
     });
@@ -241,13 +260,13 @@ function handlePlayCard(team, cardId, x, y) {
       lastCol: -1, lastRow: -1, hitCooldowns: {}
     });
   } else if (c.type === 'spell_rockets') {
-    // Разворот траектории при запуске с вражеской стороны поля
     const { c0, r0, r1 } = getFootprintBounds(spawnX, spawnY, 5);
     const leftX = (c0 - 0.5) * CELL;
     const centerX = (c0 + 2.5) * CELL;
     const rightX = (c0 + 5.5) * CELL;
 
-    const rocketDirY = invertedDirY;
+    // Для Трёх ракет: при запуске с вражеской стороны разворачиваем направление полёта (dirY уже инвертирован)
+    const rocketDirY = dirY;
     const yFront = rocketDirY === -1 ? ((r0 + 0.5) * CELL) : ((r1 + 0.5) * CELL);
     const yBack = rocketDirY === -1 ? ((r1 + 0.5) * CELL) : ((r0 + 0.5) * CELL);
 
@@ -261,7 +280,7 @@ function handlePlayCard(team, cardId, x, y) {
       if (rd.x < 0 || rd.x > W || rd.y < 0 || rd.y > H) return;
       projectiles.push({
         type: 'rocket', team, x: rd.x, y: rd.y,
-        vy: rocketDirY * c.speed, dmg: c.dmg, splashCells: c.splashCells
+        vx: 0, vy: rocketDirY * c.speed, dmg: c.dmg, splashCells: c.splashCells
       });
     });
   }
@@ -290,26 +309,41 @@ function updateHost(dt) {
     const spec = CARDS[e.cardId];
     if (e.atkCd > 0) e.atkCd -= dt;
 
-    // 1. ТЕЛЕЖКА (без покраски поля при движении — красят только её выстрелы)
+    // 1. ТЕЛЕЖКА: плавное торможение за 6 секунд, без покраски пола при езде
     if (spec.type === 'building_cart') {
-      if (e.slideDistLeft > 0) {
-        const speed = Math.max(25, e.slideDistLeft * 3.8);
-        const step = Math.min(e.slideDistLeft, speed * dt);
-        e.slideDistLeft -= step;
-        e.vy = e.slideDirY * (step / dt);
+      if (e.moveTimer > 0) {
+        const prevTimer = e.moveTimer;
+        e.moveTimer = Math.max(0, e.moveTimer - dt);
+        const curSpeed = Math.hypot(e.vx, e.vy);
+        if (curSpeed > 0.01 && prevTimer > 0) {
+          // Плавное линейное затухание скорости до 0 ровно к окончанию 6 секунд
+          const ratio = e.moveTimer / prevTimer;
+          e.vx *= ratio;
+          e.vy *= ratio;
+        } else if (e.moveTimer > 0) {
+          const factor = e.moveTimer / (e.moveDuration || 6.0);
+          e.vx = 0;
+          e.vy = e.slideDirY * (e.initialSpeed || 8.5 * CELL) * factor;
+        }
       } else {
         e.vx *= Math.pow(0.05, dt);
         e.vy *= Math.pow(0.05, dt);
+        if (Math.hypot(e.vx, e.vy) < 2) {
+          e.vx = 0;
+          e.vy = 0;
+        }
       }
 
       e.x += e.vx * dt;
       e.y += e.vy * dt;
 
+      // Упругий отскок от границ арены с сохранением оставшегося времени движения
       if (e.x < e.radius) { e.x = e.radius; e.vx = Math.abs(e.vx); }
       if (e.x > W - e.radius) { e.x = W - e.radius; e.vx = -Math.abs(e.vx); }
       if (e.y < e.radius) { e.y = e.radius; e.vy = Math.abs(e.vy); e.slideDirY = 1; }
       if (e.y > H - e.radius) { e.y = H - e.radius; e.vy = -Math.abs(e.vy); e.slideDirY = -1; }
 
+      // Вращение и стрельба с двух противоположных сторон каждые 22.5°
       const dAng = spec.rotSpeed * dt;
       e.angle += dAng;
       e.rotAccum += dAng;
@@ -328,26 +362,34 @@ function updateHost(dt) {
         });
       }
     }
-    // 2. МОНОМЁТ (стреляет строго из геометрического центра здания 4x4)
+    // 2. МОНОМЁТ: бессрочное здание (без саморазрушения), стреляет строго из геометрического центра 4x4
     else if (spec.type === 'building_mortar') {
-      e.hp -= (spec.hp / spec.lifeTime) * dt;
-      if (e.hp <= 0) { entities.splice(i, 1); continue; }
+      const b = getFootprintBounds(e.x, e.y, e.footprint);
+      const centerX = (b.c0 + 2) * CELL;
+      const centerY = (b.r0 + 2) * CELL;
+      e.x = centerX;
+      e.y = centerY;
+
       if (e.atkCd <= 0) {
         e.atkCd = 1 / spec.atkSpeed;
-        const targetY = clamp(e.y + e.dirY * spec.rangeCells * CELL, CELL, H - CELL);
+        const targetY = clamp(centerY + e.dirY * spec.rangeCells * CELL, CELL, H - CELL);
         projectiles.push({
           type: 'mortar_shell', team: e.team,
-          sx: e.x, sy: e.y, tx: e.x, ty: targetY,
+          sx: centerX, sy: centerY, x: centerX, y: centerY,
+          tx: centerX, ty: targetY,
+          vx: 0, vy: 0,
           t: 0, duration: 1.2, dmg: spec.dmg, airMult: spec.airMult
         });
       }
     }
-    // 3. ПОДВИЖНЫЕ ЮНИТЫ (без покраски пола при ходьбе)
+    // 3. ПОДВИЖНЫЕ ЮНИТЫ (Армия миньонов, Купидон, Пиромеханика) — без покраски клеток при ходьбе
     else {
       const target = findNearestEnemy(e, 9999);
       if (target) {
         const dist = Math.hypot(target.x - e.x, target.y - e.y);
         if (dist <= spec.range + target.radius) {
+          e.vx = 0;
+          e.vy = 0;
           if (e.atkCd <= 0) {
             e.atkCd = 1 / spec.atkSpeed;
             e.angle += (Math.random() - 0.5) * 2 * (10 * Math.PI / 180);
@@ -355,6 +397,7 @@ function updateHost(dt) {
             if (spec.id === 'cupid') {
               projectiles.push({
                 type: 'homing_arrow', team: e.team, x: e.x, y: e.y, targetId: target.id,
+                vx: 0, vy: 0,
                 speed: 14 * CELL, dmg: spec.dmg, airMult: spec.airMult
               });
             } else if (spec.id === 'pyro') {
@@ -372,8 +415,10 @@ function updateHost(dt) {
         } else {
           const toEnemy = Math.atan2(target.y - e.y, target.x - e.x);
           e.angle = toEnemy;
-          e.x += Math.cos(e.angle) * spec.speed * dt;
-          e.y += Math.sin(e.angle) * spec.speed * dt;
+          e.vx = Math.cos(e.angle) * spec.speed;
+          e.vy = Math.sin(e.angle) * spec.speed;
+          e.x += e.vx * dt;
+          e.y += e.vy * dt;
         }
       } else {
         e.wanderTimer -= dt;
@@ -390,14 +435,13 @@ function updateHost(dt) {
         if (e.x > W - e.radius) { e.x = W - e.radius; vx = -Math.abs(vx); e.angle = Math.atan2(vy, vx); }
         if (e.y < e.radius) { e.y = e.radius; vy = Math.abs(vy); e.angle = Math.atan2(vy, vx); }
         if (e.y > H - e.radius) { e.y = H - e.radius; vy = -Math.abs(vy); e.angle = Math.atan2(vy, vx); }
+        e.vx = vx;
+        e.vy = vy;
       }
     }
   }
 
-  // Несколько итераций коллизий в кадре, чтобы миньоны с большими хитбоксами плавно и быстро разбегались из кучи
   resolveCollisions();
-  resolveCollisions();
-
   updateProjectiles(dt);
   updateWaves(dt);
 
@@ -408,6 +452,7 @@ function updateHost(dt) {
   }
 }
 
+// ================= СИСТЕМА МАССЫ И УПРУГИХ СТОЛКНОВЕНИЙ =================
 function resolveCollisions() {
   for (let i = 0; i < entities.length; i++) {
     for (let j = i + 1; j < entities.length; j++) {
@@ -415,6 +460,7 @@ function resolveCollisions() {
       const b = entities[j];
       if (a.flying !== b.flying) continue;
 
+      // 1. Столкновение с неподвижным зданием (mass === Infinity, например Мономёт)
       if ((a.isBuilding && !a.pushable) || (b.isBuilding && !b.pushable)) {
         const bld = (a.isBuilding && !a.pushable) ? a : b;
         const unit = bld === a ? b : a;
@@ -431,60 +477,101 @@ function resolveCollisions() {
         const dist = Math.hypot(dx, dy);
 
         if (dist < unit.radius) {
-          const push = unit.radius - dist + 0.5;
-          const ang = dist > 0.001 ? Math.atan2(dy, dx) : 0;
-          unit.x = clamp(unit.x + Math.cos(ang) * push, unit.radius, W - unit.radius);
-          unit.y = clamp(unit.y + Math.sin(ang) * push, unit.radius, H - unit.radius);
+          // Выталкиваем наружу с небольшим запасом, чтобы не застревало в следующем кадре
+          const push = unit.radius - dist + 1.0;
+          let nx = 0, ny = 0;
+          if (dist > 0.001) {
+            nx = dx / dist;
+            ny = dy / dist;
+          } else {
+            // Если центр оказался внутри, толкаем по ближайшей нормали
+            const dLeft = Math.abs(unit.x - minX);
+            const dRight = Math.abs(maxX - unit.x);
+            const dTop = Math.abs(unit.y - minY);
+            const dBot = Math.abs(maxY - unit.y);
+            const m = Math.min(dLeft, dRight, dTop, dBot);
+            if (m === dLeft) nx = -1;
+            else if (m === dRight) nx = 1;
+            else if (m === dTop) ny = -1;
+            else ny = 1;
+          }
+
+          unit.x = clamp(unit.x + nx * push, unit.radius, W - unit.radius);
+          unit.y = clamp(unit.y + ny * push, unit.radius, H - unit.radius);
+
           if (unit.pushable) {
-            const nx = Math.cos(ang), ny = Math.sin(ang);
+            // Абсолютно упругий отскок Тележки от стены здания с сохранением moveTimer
             const dot = unit.vx * nx + unit.vy * ny;
             if (dot < 0) {
               unit.vx -= 2 * dot * nx;
               unit.vy -= 2 * dot * ny;
+              if (Math.abs(ny) > 0.3) {
+                unit.slideDirY = unit.vy >= 0 ? 1 : -1;
+              }
             }
           }
         }
         continue;
       }
 
+      // 2. Круговая коллизия между двумя подвижными объектами
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
       const minDist = a.radius + b.radius;
-      if (dist < minDist) {
-        const safeDist = dist > 0.001 ? dist : 0.01;
-        const overlap = minDist - safeDist;
-        const nx = dist > 0.001 ? dx / safeDist : Math.cos(Math.random() * Math.PI * 2);
-        const ny = dist > 0.001 ? dy / safeDist : Math.sin(Math.random() * Math.PI * 2);
+      if (dist < minDist && dist > 0.001) {
+        const overlap = minDist - dist;
+        const nx = dx / dist;
+        const ny = dy / dist;
 
+        // Удар Тележки в другую Тележку (равные массы -> полная передача импульса)
         if (a.pushable && b.pushable) {
-          a.x = clamp(a.x - nx * overlap * 0.5, a.radius, W - a.radius);
-          a.y = clamp(a.y - ny * overlap * 0.5, a.radius, H - a.radius);
-          b.x = clamp(b.x + nx * overlap * 0.5, b.radius, W - b.radius);
-          b.y = clamp(b.y + ny * overlap * 0.5, b.radius, H - b.radius);
+          a.x = clamp(a.x - nx * (overlap * 0.5 + 0.5), a.radius, W - a.radius);
+          a.y = clamp(a.y - ny * (overlap * 0.5 + 0.5), a.radius, H - a.radius);
+          b.x = clamp(b.x + nx * (overlap * 0.5 + 0.5), b.radius, W - b.radius);
+          b.y = clamp(b.y + ny * (overlap * 0.5 + 0.5), b.radius, H - b.radius);
 
-          const vA_n = a.vx * nx + a.vy * ny;
-          const vB_n = b.vx * nx + b.vy * ny;
-          if (vA_n - vB_n > 0) {
-            const diff = vA_n - vB_n;
-            a.vx -= diff * nx;
-            a.vy -= diff * ny;
-            b.vx += diff * nx;
-            b.vy += diff * ny;
-            a.slideDistLeft = 0;
-            b.slideDistLeft = 0;
+          const speedA = Math.hypot(a.vx, a.vy);
+          const speedB = Math.hypot(b.vx, b.vy);
+          const relVx = a.vx - b.vx;
+          const relVy = a.vy - b.vy;
+          const closingSpeed = relVx * nx + relVy * ny;
+
+          if (closingSpeed > 0) {
+            if (speedA >= speedB) {
+              // Тележка A налетает на B -> передаёт всю скорость и оставшийся таймер, а сама останавливается
+              b.vx = a.vx;
+              b.vy = a.vy;
+              b.moveTimer = Math.max(b.moveTimer || 0, a.moveTimer || 0);
+              b.slideDirY = b.vy >= 0 ? 1 : -1;
+
+              a.vx = 0;
+              a.vy = 0;
+              a.moveTimer = 0;
+            } else {
+              // Тележка B налетает на A -> передаёт импульс тележке A и останавливается
+              a.vx = b.vx;
+              a.vy = b.vy;
+              a.moveTimer = Math.max(a.moveTimer || 0, b.moveTimer || 0);
+              a.slideDirY = a.vy >= 0 ? 1 : -1;
+
+              b.vx = 0;
+              b.vy = 0;
+              b.moveTimer = 0;
+            }
           }
           continue;
         }
 
-        const wA = a.pushable ? 0.25 : 0.5;
-        const wB = b.pushable ? 0.25 : 0.5;
-        const sum = wA + wB;
+        // Разделение позиций пропорционально обратной массе (1 / mass)
+        const invMassA = 1 / (a.mass || 1);
+        const invMassB = 1 / (b.mass || 1);
+        const invSum = invMassA + invMassB;
 
-        a.x = clamp(a.x - nx * overlap * (wA / sum), a.radius, W - a.radius);
-        a.y = clamp(a.y - ny * overlap * (wA / sum), a.radius, H - a.radius);
-        b.x = clamp(b.x + nx * overlap * (wB / sum), b.radius, W - b.radius);
-        b.y = clamp(b.y + ny * overlap * (wB / sum), b.radius, H - b.radius);
+        a.x = clamp(a.x - nx * overlap * (invMassA / invSum), a.radius, W - a.radius);
+        a.y = clamp(a.y - ny * overlap * (invMassA / invSum), a.radius, H - a.radius);
+        b.x = clamp(b.x + nx * overlap * (invMassB / invSum), b.radius, W - b.radius);
+        b.y = clamp(b.y + ny * overlap * (invMassB / invSum), b.radius, H - b.radius);
       }
     }
   }
@@ -619,8 +706,10 @@ function updateProjectiles(dt) {
         applyDamage(target, finalDmg, false);
         projectiles.splice(i, 1);
       } else {
-        p.x += (dx / dist) * p.speed * dt;
-        p.y += (dy / dist) * p.speed * dt;
+        p.vx = (dx / dist) * p.speed;
+        p.vy = (dy / dist) * p.speed;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
       }
     }
     else if (p.type === 'mortar_shell') {
@@ -712,8 +801,14 @@ function updateWaves(dt) {
 
 function findNearestEnemy(me, maxRange) {
   let best = null, bestDist = maxRange;
+  const spec = CARDS[me.cardId];
+  const canHitAir = me.flying || me.canHitAir === true || (spec && spec.canHitAir === true);
+
   for (const other of entities) {
     if (other.team === me.team) continue;
+    // Миньоны и наземные ближники игнорируют летающие цели
+    if (other.flying && !canHitAir) continue;
+
     const d = Math.hypot(other.x - me.x, other.y - me.y);
     if (d < bestDist) { bestDist = d; best = other; }
   }
