@@ -94,7 +94,6 @@ function startMatch() {
   showScreen('gameScreen');
   initEmotePicker();
 
-  // Кнопка выхода ✕ в верхнем HUD видна только при тренировке с ботом
   const exitBtn = document.getElementById('botExitBtn');
   if (exitBtn) {
     exitBtn.style.display = isBotMode ? 'inline-block' : 'none';
@@ -396,12 +395,13 @@ function updateClientInterpolation(dt) {
 }
 
 function gameLoop(now) {
-  if (!gameRunning) return;
+  if (!gameRunning || roomPhase === 'ended' || oppLeftMatch) return;
   const rawDt = (now - lastFrame) / 1000;
   const dt = Math.min(0.05, rawDt);
   lastFrame = now;
 
-  if (!isHost && !isBotMode && lastHostPacketTime > 0 && (now - lastHostPacketTime) > 4000) {
+  // Увеличенный таймаут 10 сек (10000 мс), чтобы клиент не вылетал зря при сворачивании вкладки хостом на пару секунд
+  if (!isHost && !isBotMode && lastHostPacketTime > 0 && (now - lastHostPacketTime) > 10000) {
     handleOpponentLeft(true);
     return;
   }
@@ -464,6 +464,107 @@ function drawIsoRect(c0, r0, c1, r1, fill, stroke, lineWidth = 1) {
     ctx.lineWidth = lineWidth;
     ctx.stroke();
   }
+}
+
+// Предпросмотр дорожки движения Тележки (~50% длины поля вперёд)
+function drawCartPathPreview(spawnX, spawnY, valid) {
+  const dirY = myTeam === 1 ? -1 : 1;
+  const travelDist = H * 0.50;
+  const endY = clamp(spawnY + dirY * travelDist, 1.45 * CELL, H - 1.45 * CELL);
+  const halfW = 1.45 * CELL;
+
+  const pStartL = toIso(spawnX - halfW, spawnY);
+  const pStartR = toIso(spawnX + halfW, spawnY);
+  const pEndR = toIso(spawnX + halfW, endY);
+  const pEndL = toIso(spawnX - halfW, endY);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pStartL.x, pStartL.y);
+  ctx.lineTo(pStartR.x, pStartR.y);
+  ctx.lineTo(pEndR.x, pEndR.y);
+  ctx.lineTo(pEndL.x, pEndL.y);
+  ctx.closePath();
+  ctx.fillStyle = valid ? 'rgba(46, 213, 115, 0.16)' : 'rgba(255, 71, 87, 0.14)';
+  ctx.fill();
+
+  const pStartC = toIso(spawnX, spawnY);
+  const pEndC = toIso(spawnX, endY);
+  ctx.setLineDash([6, 5]);
+  ctx.beginPath();
+  ctx.moveTo(pStartC.x, pStartC.y);
+  ctx.lineTo(pEndC.x, pEndC.y);
+  ctx.strokeStyle = valid ? 'rgba(46, 213, 115, 0.85)' : 'rgba(255, 71, 87, 0.75)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Предпросмотр траектории вылета Пилы и первого отскока от боковой стены
+function drawSawTrajectoryPreview(spawnX, spawnY, valid) {
+  const speed = CARDS.saw.speed;
+  const r = CARDS.saw.radius;
+  const vel = getSawLaunchVelocity(myTeam, spawnX, speed);
+  let vx = vel.vx;
+  let vy = vel.vy;
+
+  const pts = [{ x: spawnX, y: spawnY }];
+  let curX = spawnX;
+  let curY = spawnY;
+  let remDist = H * 0.85;
+
+  for (let bounce = 0; bounce < 2 && remDist > 1; bounce++) {
+    let tHit = remDist / speed;
+    let hitSide = false;
+
+    if (vx < -0.01) {
+      const tx = (r - curX) / vx;
+      if (tx > 0 && tx < tHit) { tHit = tx; hitSide = true; }
+    } else if (vx > 0.01) {
+      const tx = (W - r - curX) / vx;
+      if (tx > 0 && tx < tHit) { tHit = tx; hitSide = true; }
+    }
+
+    if (vy < -0.01) {
+      const ty = (r - curY) / vy;
+      if (ty > 0 && ty < tHit) { tHit = ty; hitSide = false; }
+    } else if (vy > 0.01) {
+      const ty = (H - r - curY) / vy;
+      if (ty > 0 && ty < tHit) { tHit = ty; hitSide = false; }
+    }
+
+    curX += vx * tHit;
+    curY += vy * tHit;
+    pts.push({ x: curX, y: curY });
+    remDist -= speed * tHit;
+
+    if (hitSide) {
+      vx = -vx;
+    } else {
+      break;
+    }
+  }
+
+  ctx.save();
+  ctx.setLineDash([7, 5]);
+  ctx.beginPath();
+  pts.forEach((pt, idx) => {
+    const iso = toIso(pt.x, pt.y);
+    if (idx === 0) ctx.moveTo(iso.x, iso.y);
+    else ctx.lineTo(iso.x, iso.y);
+  });
+  ctx.strokeStyle = valid ? '#ffa502' : 'rgba(255, 71, 87, 0.8)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  const lastPt = pts[pts.length - 1];
+  const lastIso = toIso(lastPt.x, lastPt.y);
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.arc(lastIso.x, lastIso.y, 4.5 * lastIso.scale, 0, Math.PI * 2);
+  ctx.fillStyle = valid ? '#ffa502' : '#ff4757';
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawCircularSaw(p) {
@@ -567,13 +668,22 @@ function renderArena(dt) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // 2. Предпросмотр площадки
+  // 2. Предпросмотр площадки, дорожки Тележки и траектории Пилы
   if (pointerActive && selectedSlot >= 0 && hand[selectedSlot]) {
     const card = CARDS[hand[selectedSlot]];
     const valid = canPlaceCard(myTeam, card.id, pointerX, pointerY) && elixir >= card.cost;
 
     if (card.footprint > 0) {
       const { c0, r0, c1, r1 } = getFootprintBounds(pointerX, pointerY, card.footprint);
+      const spawnX = (c0 + card.footprint / 2) * CELL;
+      const spawnY = (r0 + card.footprint / 2) * CELL;
+
+      if (card.id === 'cart') {
+        drawCartPathPreview(spawnX, spawnY, valid);
+      } else if (card.id === 'saw') {
+        drawSawTrajectoryPreview(spawnX, spawnY, valid);
+      }
+
       drawIsoRect(
         c0, r0, c1, r1,
         valid ? 'rgba(46, 213, 115, 0.38)' : 'rgba(255, 71, 87, 0.42)',
