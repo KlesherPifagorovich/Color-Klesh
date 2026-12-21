@@ -5,6 +5,7 @@ let projectiles = [];
 let waves = [];
 let effects = [];
 let damagePopups = [];
+let delayedSpawns = [];
 
 let elixir = 5;
 let hand = [];
@@ -24,6 +25,7 @@ let botDeck = [];
 let botHand = [];
 let botDrawQueue = [];
 let botThinkTimer = 1.5;
+let botEmoteTimer = 8.0;
 
 let gameTime = 180;
 let isOvertime = false;
@@ -36,14 +38,48 @@ function clamp(val, min, max) { return Math.max(min, Math.min(max, val)); }
 function initBotAI() {
   botElixir = 5;
   botThinkTimer = 1.2;
-  const allIds = Object.keys(CARDS).sort(() => Math.random() - 0.5);
-  botDeck = allIds.slice(0, 6);
-  botHand = botDeck.slice(0, 4);
-  botDrawQueue = botDeck.slice(4);
+  botEmoteTimer = 7 + Math.random() * 7;
+
+  if (!botRandomDeck && Array.isArray(botCustomDeck) && botCustomDeck.length === 6) {
+    botDeck = [...botCustomDeck];
+  } else {
+    const allIds = Object.keys(CARDS).sort(() => Math.random() - 0.5);
+    botDeck = allIds.slice(0, 6);
+  }
+
+  const shuffledBot = [...botDeck].sort(() => Math.random() - 0.5);
+  botHand = shuffledBot.slice(0, 4);
+  botDrawQueue = shuffledBot.slice(4);
+}
+
+function updateBotEmotes(dt) {
+  if (!isBotMode) return;
+  botEmoteTimer -= dt;
+  if (botEmoteTimer > 0) return;
+  botEmoteTimer = 7 + Math.random() * 7;
+
+  const { blueCells, redCells } = calcCellCounts();
+  const diff = redCells - blueCells; // > 0 бот выигрывает, < 0 бот проигрывает
+
+  const pool = ['37', 'tigrets'];
+  if (diff < 0) {
+    pool.push('cry', 'rage', 'rock');
+  } else if (diff > 0) {
+    pool.push('king_laugh');
+  }
+
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  if (typeof showEmotePopup === 'function') {
+    showEmotePopup(chosen, true);
+  }
 }
 
 function updateBotAI(dt) {
-  if (!isBotMode || debugDisableBot) return;
+  if (!isBotMode) return;
+  updateBotEmotes(dt);
+
+  if (debugDisableBot) return;
+
   const regenRate = isOvertime ? 1.5 : 0.75;
   botElixir = Math.min(10, botElixir + dt * regenRate);
 
@@ -93,14 +129,16 @@ function getFootprintBounds(x, y, footprint) {
   return { c0, r0, c1: c0 + footprint - 1, r1: r0 + footprint - 1 };
 }
 
+// Пила: при высадке по центру (W/2) летит строго вперёд (0° от вертикали),
+// при сдвиге влево/вправо наклоняется в сторону противоположную ближайшей стене (до 30° от вертикали / 60° к горизонтали у края)
 function getSawLaunchVelocity(team, spawnX, speed) {
-  const normX = clamp((spawnX - W / 2) / (W / 2), -1, 1);
-  const maxAng = Math.PI / 3; // до 60° у края поля
-  const ang = normX * maxAng;
+  const normX = clamp((spawnX - W / 2) / (W / 2), -1, 1); // -1 у левого края, +1 у правого края
+  const maxTiltFromVertical = Math.PI / 6; // 30° от вертикали (= 60° к горизонтали)
+  const angFromVertical = -normX * maxTiltFromVertical;
   const dirY = team === 1 ? -1 : 1;
   return {
-    vx: Math.sin(ang) * speed,
-    vy: dirY * Math.cos(ang) * speed
+    vx: Math.sin(angFromVertical) * speed,
+    vy: dirY * Math.cos(angFromVertical) * speed
   };
 }
 
@@ -234,6 +272,45 @@ function applyDamage(target, amount, pierceShield = false) {
   }
 }
 
+// Спавн одной шеренги из 5 миньонов
+function spawnMinionWaveRow(team, spawnX, spawnY) {
+  const c = CARDS.minions;
+  const troopDirY = team === 1 ? -1 : 1;
+  const troopForwardAngle = troopDirY === -1 ? -Math.PI / 2 : Math.PI / 2;
+  const colOffsets = [-1.4, -0.7, 0, 0.7, 1.4];
+
+  for (let cIdx = 0; cIdx < 5; cIdx++) {
+    const jitterX = (Math.random() - 0.5) * 0.2 * CELL;
+    const jitterY = (Math.random() - 0.5) * 0.2 * CELL;
+    const mx = clamp(spawnX + colOffsets[cIdx] * CELL + jitterX, c.radius + 2, W - c.radius - 2);
+    const my = clamp(spawnY + jitterY, c.radius + 2, H - c.radius - 2);
+    entities.push({
+      id: Math.random(), team, cardId: 'minions', x: mx, y: my,
+      hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
+      isBuilding: false, radius: c.radius, mass: c.mass || 1,
+      flying: false, canHitAir: false,
+      vx: 0, vy: 0,
+      targetId: null, isAttacking: false,
+      angle: troopForwardAngle + (Math.random() - 0.5) * 0.25,
+      wanderTimer: 0.8 + Math.random() * 1.2,
+      atkCd: 1 / c.atkSpeed
+    });
+  }
+}
+
+function updateDelayedSpawns(dt) {
+  for (let i = delayedSpawns.length - 1; i >= 0; i--) {
+    const ds = delayedSpawns[i];
+    ds.delay -= dt;
+    if (ds.delay <= 0) {
+      if (ds.cardId === 'minions') {
+        spawnMinionWaveRow(ds.team, ds.x, ds.y);
+      }
+      delayedSpawns.splice(i, 1);
+    }
+  }
+}
+
 // ================= ВЫСАДКА КАРТ (НА ХОСТЕ) =================
 function handlePlayCard(team, cardId, x, y) {
   if (!canPlaceCard(team, cardId, x, y)) return false;
@@ -270,27 +347,10 @@ function handlePlayCard(team, cardId, x, y) {
       rotAccum: 0
     });
   } else if (c.type === 'unit_swarm') {
-    const rowOffsets = [-0.85, 0, 0.85];
-    const colOffsets = [-1.2, -0.6, 0, 0.6, 1.2];
-    for (let rIdx = 0; rIdx < 3; rIdx++) {
-      for (let cIdx = 0; cIdx < 5; cIdx++) {
-        const jitterX = (Math.random() - 0.5) * 0.3 * CELL;
-        const jitterY = (Math.random() - 0.5) * 0.3 * CELL;
-        const mx = clamp(spawnX + colOffsets[cIdx] * CELL + jitterX, c.radius + 2, W - c.radius - 2);
-        const my = clamp(spawnY + rowOffsets[rIdx] * CELL + jitterY, c.radius + 2, H - c.radius - 2);
-        entities.push({
-          id: Math.random(), team, cardId, x: mx, y: my,
-          hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
-          isBuilding: false, radius: c.radius, mass: c.mass || 1,
-          flying: false, canHitAir: false,
-          vx: 0, vy: 0,
-          targetId: null, isAttacking: false,
-          angle: troopForwardAngle + (Math.random() - 0.5) * 0.3,
-          wanderTimer: 0.8 + Math.random() * 1.2,
-          atkCd: 1 / c.atkSpeed
-        });
-      }
-    }
+    // 1-я волна из 5 миньонов сразу, 2-я через 0.25 сек, 3-я через 0.50 сек в той же точке высадки
+    spawnMinionWaveRow(team, spawnX, spawnY);
+    delayedSpawns.push({ cardId: 'minions', team, x: spawnX, y: spawnY, delay: 0.25 });
+    delayedSpawns.push({ cardId: 'minions', team, x: spawnX, y: spawnY, delay: 0.50 });
   } else if (c.type === 'spell_shield') {
     const rPx = c.radiusCells * CELL;
     effects.push({ type: 'shield_wave', x: spawnX, y: spawnY, r: rPx, team, ttl: 0.4 });
@@ -388,6 +448,7 @@ function updateHost(dt) {
     }
   }
 
+  updateDelayedSpawns(dt);
   updateBotAI(dt);
 
   for (let i = entities.length - 1; i >= 0; i--) {
@@ -1072,6 +1133,7 @@ function calcExactScore() {
 function finishMatch() {
   gameRunning = false;
   roomPhase = 'ended';
+  if (typeof resetDebugOptions === 'function') resetDebugOptions();
   const { blueExact } = calcExactScore();
   const bluePct = Math.round(blueExact);
   const redPct = 100 - bluePct;
