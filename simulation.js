@@ -4,6 +4,12 @@ let entities = [];
 let projectiles = [];
 let waves = [];
 let effects = [];
+let damagePopups = [];
+
+// Флаги отладки (Админ-панель)
+let debugShowHp = false;
+let debugShowStats = false;
+let debugInfElixir = false;
 
 let elixir = 5;
 let hand = [];
@@ -24,6 +30,25 @@ let lastFrame = 0;
 let netTimer = 0;
 
 function clamp(val, min, max) { return Math.max(min, Math.min(max, val)); }
+
+// ================= БЫСТРЫЕ ДЕЙСТВИЯ АДМИН-ПАНЕЛИ =================
+function adminClearEntities() {
+  entities = [];
+  projectiles = [];
+  waves = [];
+  effects = [];
+  damagePopups = [];
+}
+
+function adminResetMap() {
+  grid = Array.from({ length: ROWS }, (_, r) =>
+    Array.from({ length: COLS }, () => (r >= ROWS / 2 ? 1 : 2))
+  );
+  waves = [];
+  if (typeof lastRenderedBluePct !== 'undefined') {
+    lastRenderedBluePct = -1;
+  }
+}
 
 function initBotAI() {
   botElixir = 5;
@@ -148,24 +173,110 @@ function paintRadius(x, y, radiusCells, team) {
   return changed;
 }
 
-function applyDamage(target, amount, pierceShield = false) {
-  if (pierceShield || !target.shield || target.shield <= 0) {
-    target.hp -= amount;
-  } else {
-    if (target.shield >= amount) {
-      target.shield -= amount;
-    } else {
-      const rem = amount - target.shield;
-      target.shield = 0;
-      target.hp -= rem;
+// ================= ВСПЛЫВАЮЩИЕ ЧИСЛА УРОНА СО СТАКАМИ (1.5 СЕК) =================
+function recordDamagePopup(target, shieldDealt, hpDealt) {
+  if (!target || (shieldDealt <= 0 && hpDealt <= 0)) return;
+  const targetId = target.id;
+  const x = target.x;
+  const y = target.y;
+  const offsetTop = (target.radius || 12) + 14;
+
+  if (shieldDealt > 0) {
+    const roundedShield = Math.round(shieldDealt);
+    if (roundedShield > 0) {
+      let existingShield = damagePopups.find(p => p.targetId === targetId && p.kind === 'shield' && p.ttl > 0);
+      if (existingShield) {
+        existingShield.amount += roundedShield;
+        existingShield.ttl = 1.5;
+        existingShield.x = x;
+        existingShield.y = y;
+        existingShield.popScale = 1.38;
+      } else {
+        damagePopups.push({
+          targetId,
+          kind: 'shield',
+          amount: roundedShield,
+          x,
+          y,
+          offsetTop,
+          ttl: 1.5,
+          popScale: 1.32
+        });
+      }
     }
   }
+
+  if (hpDealt > 0) {
+    const roundedHp = Math.round(hpDealt);
+    if (roundedHp > 0) {
+      let existingHp = damagePopups.find(p => p.targetId === targetId && p.kind === 'hp' && p.ttl > 0);
+      if (existingHp) {
+        existingHp.amount += roundedHp;
+        existingHp.ttl = 1.5;
+        existingHp.x = x;
+        existingHp.y = y;
+        existingHp.popScale = 1.38;
+      } else {
+        damagePopups.push({
+          targetId,
+          kind: 'hp',
+          amount: roundedHp,
+          x,
+          y,
+          offsetTop,
+          ttl: 1.5,
+          popScale: 1.32
+        });
+      }
+    }
+  }
+}
+
+function updateDamagePopups(dt) {
+  for (let i = damagePopups.length - 1; i >= 0; i--) {
+    const dp = damagePopups[i];
+    dp.ttl -= dt;
+    if (dp.popScale > 1.0) {
+      dp.popScale = Math.max(1.0, dp.popScale - dt * 2.4);
+    }
+    // Если цель ещё жива — привязываем координаты к ней; если погибла — оставляем последние координаты
+    if (dp.targetId !== undefined && dp.targetId !== null) {
+      const owner = entities.find(e => e.id === dp.targetId);
+      if (owner && owner.hp > 0) {
+        dp.x = owner.x;
+        dp.y = owner.y;
+      }
+    }
+    if (dp.ttl <= 0) {
+      damagePopups.splice(i, 1);
+    }
+  }
+}
+
+function applyDamage(target, amount, pierceShield = false) {
+  if (!target || amount <= 0 || target.hp <= 0) return;
+
+  let shieldDealt = 0;
+  let remaining = amount;
+
+  if (!pierceShield && target.shield && target.shield > 0) {
+    shieldDealt = Math.min(target.shield, remaining);
+    target.shield -= shieldDealt;
+    remaining -= shieldDealt;
+  }
+
+  let hpDealt = 0;
+  if (remaining > 0 && target.hp > 0) {
+    hpDealt = Math.min(target.hp, remaining);
+    target.hp -= hpDealt;
+  }
+
+  recordDamagePopup(target, shieldDealt, hpDealt);
 }
 
 // Расчёт вектора скорости Пилы по горизонтальному смещению от центра поля (независимо от Y)
 function getSawLaunchVelocity(team, spawnX, speed) {
   const normOffset = clamp((spawnX - W / 2) / (W / 2), -1, 1);
-  // От 0° строго по центру до ±30° у боковых краёв в сторону противоположной стены
   const angleOffset = normOffset * (30 * Math.PI / 180);
   const baseAngle = team === 1 ? (-Math.PI / 2 - angleOffset) : (Math.PI / 2 + angleOffset);
   return {
@@ -232,7 +343,6 @@ function handlePlayCard(team, cardId, x, y) {
     const rPx = c.radiusCells * CELL;
     effects.push({ type: 'shield_wave', x: spawnX, y: spawnY, r: rPx, team, ttl: 0.4 });
 
-    // Группируем союзников в радиусе по типу карты (cardId), чтобы делить базовый щит поровну внутри группы
     const affected = entities.filter(
       e => e.team === team && e.hp > 0 && Math.hypot(e.x - spawnX, e.y - spawnY) <= rPx
     );
@@ -245,7 +355,6 @@ function handlePlayCard(team, cardId, x, y) {
     Object.values(groupsByCard).forEach(group => {
       const perUnitShield = Math.max(1, Math.round(c.shieldHp / group.length));
       group.forEach(ally => {
-        // Повторное наложение не стакается, а обновляет щит с нуля
         ally.shield = perUnitShield;
         ally.maxShield = perUnitShield;
       });
@@ -335,14 +444,13 @@ function updateHost(dt) {
     const spec = CARDS[e.cardId];
     if (e.atkCd > 0) e.atkCd -= dt;
 
-    // 1. ТЕЛЕЖКА: резкий рывок на старте и сильно нелинейное кубическое торможение за 6 секунд
+    // 1. ТЕЛЕЖКА
     if (spec.type === 'building_cart') {
       if (e.moveTimer > 0) {
         const prevTimer = e.moveTimer;
         e.moveTimer = Math.max(0, e.moveTimer - dt);
         const curSpeed = Math.hypot(e.vx, e.vy);
         if (curSpeed > 0.01 && prevTimer > 0) {
-          // Степень 3.0: очень быстрый рывок в первые ~1.5 сек и плавное медленное докатывание до 6 сек (~50% поля)
           const ratio = Math.pow(e.moveTimer / prevTimer, 3.0);
           e.vx *= ratio;
           e.vy *= ratio;
@@ -507,6 +615,7 @@ function updateHost(dt) {
   resolveCollisions();
   updateProjectiles(dt);
   updateWaves(dt);
+  updateDamagePopups(dt);
 
   const { blueCells, redCells } = calcCellCounts();
   const totalCells = ROWS * COLS;
@@ -523,7 +632,6 @@ function resolveCollisions() {
       const b = entities[j];
       if (a.flying !== b.flying) continue;
 
-      // 1. Столкновение с неподвижным зданием (Мономёт)
       if ((a.isBuilding && !a.pushable) || (b.isBuilding && !b.pushable)) {
         const bld = (a.isBuilding && !a.pushable) ? a : b;
         const unit = bld === a ? b : a;
@@ -576,7 +684,6 @@ function resolveCollisions() {
         continue;
       }
 
-      // 2. Столкновение двух подвижных объектов
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
@@ -716,11 +823,11 @@ function updateProjectiles(dt) {
             const enemyTotalHp = e.hp + (e.shield || 0);
             if (enemyTotalHp < p.hp) {
               p.hp -= enemyTotalHp;
-              e.hp = 0;
-              e.shield = 0;
+              applyDamage(e, enemyTotalHp, false);
             } else {
-              applyDamage(e, p.hp, false);
+              const hitDmg = p.hp;
               p.hp = 0;
+              applyDamage(e, hitDmg, false);
             }
           }
 
@@ -783,7 +890,6 @@ function updateProjectiles(dt) {
       let exploded = false;
       if (p.y <= 4 || p.y >= H - 4) exploded = true;
 
-      // Ракеты попадают и по наземным, и по воздушным целям врага
       if (!exploded) {
         for (const e of entities) {
           if (e.team !== p.team && Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + 6) {
@@ -870,14 +976,12 @@ function updateProjectiles(dt) {
       p.t += dt / p.duration;
       const curX = p.sx + (p.tx - p.sx) * p.t;
       const curY = p.sy + (p.ty - p.sy) * p.t;
-      // Крутая парабола: снаряд быстро взлетает на высоту дракона и остаётся наверху почти всю траекторию
       const baseArc = Math.max(0, 4 * p.t * (1 - p.t));
       const height = Math.pow(baseArc, 0.45);
       p.x = curX;
       p.y = curY;
       p.height = height;
 
-      // Попадает по летающим целям на всём протяжении полёта, кроме самого старта (t <= 0.12) и самого падения (t >= 0.88)
       if (p.t > 0.12 && p.t < 0.88) {
         for (const e of entities) {
           if (e.team !== p.team && e.flying && Math.hypot(e.x - curX, e.y - curY) <= e.radius + 8) {
