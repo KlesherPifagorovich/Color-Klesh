@@ -35,6 +35,29 @@ let netTimer = 0;
 
 function clamp(val, min, max) { return Math.max(min, Math.min(max, val)); }
 
+// ================= МОМЕНТАЛЬНЫЕ ДЕЙСТВИЯ АДМИН-ПАНЕЛИ =================
+function debugClearArena() {
+  if (!isBotMode) return;
+  entities = [];
+  projectiles = [];
+  waves = [];
+  effects = [];
+  damagePopups = [];
+  delayedSpawns = [];
+}
+
+function debugResetArena() {
+  if (!isBotMode) return;
+  grid = Array.from({ length: ROWS }, (_, r) =>
+    Array.from({ length: COLS }, () => (r >= ROWS / 2 ? 1 : 2))
+  );
+  gameTime = 180;
+  isOvertime = false;
+  if (typeof lastRenderedBluePct !== 'undefined') lastRenderedBluePct = -1;
+  if (typeof lastRenderedTimerStr !== 'undefined') lastRenderedTimerStr = '';
+  if (typeof lastRenderedOvertime !== 'undefined') lastRenderedOvertime = null;
+}
+
 function initBotAI() {
   botElixir = 5;
   botThinkTimer = 1.2;
@@ -347,10 +370,10 @@ function handlePlayCard(team, cardId, x, y) {
       rotAccum: 0
     });
   } else if (c.type === 'unit_swarm') {
-    // 1-я волна из 5 миньонов сразу, 2-я через 0.25 сек, 3-я через 0.50 сек в той же точке высадки
+    // 1-я волна из 5 миньонов сразу, 2-я через 0.10 сек, 3-я через 0.20 сек в той же точке высадки
     spawnMinionWaveRow(team, spawnX, spawnY);
-    delayedSpawns.push({ cardId: 'minions', team, x: spawnX, y: spawnY, delay: 0.25 });
-    delayedSpawns.push({ cardId: 'minions', team, x: spawnX, y: spawnY, delay: 0.50 });
+    delayedSpawns.push({ cardId: 'minions', team, x: spawnX, y: spawnY, delay: 0.10 });
+    delayedSpawns.push({ cardId: 'minions', team, x: spawnX, y: spawnY, delay: 0.20 });
   } else if (c.type === 'spell_shield') {
     const rPx = c.radiusCells * CELL;
     effects.push({ type: 'shield_wave', x: spawnX, y: spawnY, r: rPx, team, ttl: 0.4 });
@@ -906,8 +929,7 @@ function updateProjectiles(dt) {
 
       if (!exploded) {
         for (const e of entities) {
-          if (e.team !== p.team && Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + 6) {
-            applyDamage(e, p.dmg, false);
+          if (e.team !== p.team && e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + 6) {
             exploded = true;
             break;
           }
@@ -915,8 +937,19 @@ function updateProjectiles(dt) {
       }
 
       if (exploded) {
+        const splashPx = p.splashCells * CELL;
         paintRadius(p.x, p.y, p.splashCells, p.team);
-        effects.push({ type: 'rocket_boom', x: p.x, y: p.y, r: p.splashCells * CELL, team: p.team, ttl: 0.35 });
+        effects.push({ type: 'rocket_boom', x: p.x, y: p.y, r: splashPx, team: p.team, ttl: 0.35 });
+
+        // Одинаковый сплэш-урон по всем врагам в радиусе взрыва без ограничения на количество целей и без затухания
+        for (const other of entities) {
+          if (other.team !== p.team && other.hp > 0) {
+            if (Math.hypot(other.x - p.x, other.y - p.y) <= splashPx + other.radius) {
+              applyDamage(other, p.dmg, false);
+            }
+          }
+        }
+
         projectiles.splice(i, 1);
       }
     }
