@@ -58,33 +58,25 @@ const EMOTES = {
     id: 'tigrets',
     label: 'Тигрец',
     svg: `<svg viewBox="0 0 64 64" width="38" height="38">
-      <!-- Яркое розово-красное сердечко -->
       <path d="M32 61 C12 48 5 36 5 25 C5 16 12 11 20 11 C25 11 29 14 32 18 C35 14 39 11 44 11 C52 11 59 16 59 25 C59 36 52 48 32 61 Z" fill="#ff3f6c" stroke="#fff" stroke-width="2.5"/>
-      <!-- Белый единорожек / пони с фиолетово-розовой кудрявой гривой -->
       <polygon points="32,12 29,21 35,21" fill="#ffeaa7" stroke="#e1b12c" stroke-width="1"/>
       <polygon points="21,22 18,15 25,19" fill="#ffffff" stroke="#b2bec3" stroke-width="1"/>
       <polygon points="43,22 46,15 39,19" fill="#ffffff" stroke="#b2bec3" stroke-width="1"/>
-      <!-- Кудряшки гривы -->
       <circle cx="24" cy="21" r="5" fill="#d980fa"/>
       <circle cx="32" cy="19" r="5.5" fill="#fda7df"/>
       <circle cx="40" cy="21" r="5" fill="#be2edd"/>
       <circle cx="20" cy="28" r="4" fill="#fda7df"/>
       <circle cx="44" cy="28" r="4" fill="#d980fa"/>
-      <!-- Голова пони -->
       <ellipse cx="32" cy="30" rx="11" ry="9.5" fill="#ffffff" stroke="#dfe6e9" stroke-width="1"/>
-      <!-- Большие зелёно-чёрные глаза -->
       <ellipse cx="27.5" cy="30" rx="3" ry="3.8" fill="#1e272e"/>
       <circle cx="27.5" cy="30.5" r="2.2" fill="#2ed573"/>
       <circle cx="26.8" cy="28.8" r="1.1" fill="#fff"/>
       <ellipse cx="36.5" cy="30" rx="3" ry="3.8" fill="#1e272e"/>
       <circle cx="36.5" cy="30.5" r="2.2" fill="#2ed573"/>
       <circle cx="35.8" cy="28.8" r="1.1" fill="#fff"/>
-      <!-- Улыбка и румянец -->
       <path d="M29.5 34.5 Q32 37 34.5 34.5" stroke="#ff4757" stroke-width="1.5" fill="none" stroke-linecap="round"/>
-      <!-- Поднятые вверх передние копытца -->
       <rect x="17" y="34" width="6" height="10" rx="3" fill="#ffffff" stroke="#b2bec3" stroke-width="1" transform="rotate(-18 20 39)"/>
       <rect x="41" y="34" width="6" height="10" rx="3" fill="#ffffff" stroke="#b2bec3" stroke-width="1" transform="rotate(18 44 39)"/>
-      <!-- Крупная чёткая надпись «Тигрец» сверху с обводкой -->
       <text x="32" y="11" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="13.5" fill="#ffeaa7" stroke="#1e272e" stroke-width="3" paint-order="stroke">Тигрец</text>
     </svg>`
   },
@@ -93,18 +85,14 @@ const EMOTES = {
     label: 'Плач',
     svg: `<svg viewBox="0 0 64 64" width="38" height="38">
       <circle cx="32" cy="32" r="28" fill="#f6b93b" stroke="#fff" stroke-width="3"/>
-      <!-- Потоки слёз из глаз -->
       <path d="M18 32 L14 55 L23 55 L23 32 Z" fill="#00a8ff" opacity="0.88"/>
       <path d="M41 32 L41 55 L50 55 L46 32 Z" fill="#00a8ff" opacity="0.88"/>
-      <!-- Дрожащие грустные брови -->
       <path d="M13 24 Q18 19 25 22" stroke="#1e272e" stroke-width="3.2" fill="none" stroke-linecap="round"/>
       <path d="M51 24 Q46 19 39 22" stroke="#1e272e" stroke-width="3.2" fill="none" stroke-linecap="round"/>
-      <!-- Глаза -->
       <ellipse cx="20.5" cy="29.5" rx="4.2" ry="3.5" fill="#fff"/>
       <circle cx="20.5" cy="30" r="2" fill="#1e272e"/>
       <ellipse cx="43.5" cy="29.5" rx="4.2" ry="3.5" fill="#fff"/>
       <circle cx="43.5" cy="30" r="2" fill="#1e272e"/>
-      <!-- Дрожащий грустный рот -->
       <path d="M22 47 Q27 40 32 43 Q37 40 42 47" stroke="#1e272e" stroke-width="3.5" fill="none" stroke-linecap="round"/>
     </svg>`
   },
@@ -139,8 +127,8 @@ const CARDS = {
   minions: {
     id: 'minions', name: 'Армия миньонов', cost: 3, icon: '👾', type: 'unit_swarm',
     footprint: 3, mass: 1, canHitAir: false,
-    desc: '15 наземных миньонов (3 ряда по 5), атакуют только землю',
-    hp: 450, dmg: 99,
+    desc: '15 наземных миньонов (3 волны по 5), атакуют землю',
+    hp: BASE_MINION_HP, dmg: 99,
     speed: 4.5 * CELL, range: 1.3 * CELL, atkSpeed: 2.0,
     radius: 0.72 * CELL, flying: false
   },
@@ -169,7 +157,7 @@ const CARDS = {
   saw: {
     id: 'saw', name: 'Пила', cost: 3, icon: '⚙️', type: 'spell_saw',
     footprint: 3,
-    desc: 'Пила 3×3: угол зависит от сдвига от центра (до 30° к краю)',
+    desc: 'Пила 3×3: летит вперёд с наклоном к центру (до 30° от края)',
     hp: Math.round(BASE_CART_HP * 1.2),
     paintCost: 50, speed: 27 * CELL, radius: 1.5 * CELL
   },
@@ -187,7 +175,7 @@ const CARDS = {
     id: 'rockets', name: 'Три ракеты', cost: 2, icon: '🚀', type: 'spell_rockets',
     footprint: 5,
     desc: '3 быстрые ракеты: бьют по земле и воздуху (1500 урона каждая)',
-    dmg: 1500, speed: 24 * CELL, splashCells: 2.5
+    dmg: 1500, speed: 25 * CELL, splashCells: 2.5
   }
 };
 
@@ -203,11 +191,21 @@ let myDeck = [];
 let myReady = false;
 let oppReady = false;
 
+// Настройки драфта бота
+let botRandomDeck = true;
+let botCustomDeck = [];
+let draftStep = 'player'; // 'player' | 'bot'
+
 let roomPhase = 'idle'; // 'idle' | 'lobby' | 'draft' | 'playing' | 'ended'
 let myRematch = false;
 let oppRematch = false;
 let oppLeftMatch = false;
+
+// Двусторонний Heartbeat (PING / PONG)
+const HEARTBEAT_TIMEOUT_MS = 12000;
 let lastHostPacketTime = 0;
+let lastClientPacketTime = 0;
+let clientPingTimer = null;
 
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -270,6 +268,23 @@ function sendNet(payload) {
   }
 }
 
+function startClientPingLoop() {
+  stopClientPingLoop();
+  if (isHost || isBotMode) return;
+  clientPingTimer = setInterval(() => {
+    if (!isHost && !isBotMode && client && client.connected && roomTopic && !oppLeftMatch && (roomPhase === 'draft' || roomPhase === 'playing')) {
+      sendNet({ type: 'PING' });
+    }
+  }, 1500);
+}
+
+function stopClientPingLoop() {
+  if (clientPingTimer) {
+    clearInterval(clientPingTimer);
+    clientPingTimer = null;
+  }
+}
+
 function encodeGrid(gridArr) {
   let str = '';
   for (let r = 0; r < ROWS; r++) {
@@ -285,6 +300,7 @@ function startBotMatch() {
   isBotMode = true;
   isHost = true;
   myTeam = 1;
+  oppLeftMatch = false;
   roomPhase = 'draft';
   initDraft();
   showScreen('draftScreen');
@@ -298,7 +314,9 @@ function connectBroker(code, asHost) {
   roomTopic = 'colorclash1v1/room/' + code;
   roomPhase = 'lobby';
   oppLeftMatch = false;
-  lastHostPacketTime = performance.now();
+  const now = performance.now();
+  lastHostPacketTime = now;
+  lastClientPacketTime = now;
 
   if (typeof mqtt === 'undefined') {
     document.getElementById('connError').innerText = 'Библиотека связи ещё загружается, нажми ещё раз через пару секунд.';
@@ -338,6 +356,19 @@ function connectBroker(code, asHost) {
     if (!isHost && data.fromHost) {
       lastHostPacketTime = performance.now();
     }
+    if (isHost && !data.fromHost) {
+      lastClientPacketTime = performance.now();
+    }
+
+    if (data.type === 'PING' && isHost) {
+      if (!oppLeftMatch && (roomPhase === 'draft' || roomPhase === 'playing')) {
+        sendNet({ type: 'PONG' });
+      }
+      return;
+    }
+    if (data.type === 'PONG' && !isHost) {
+      return;
+    }
 
     if (data.type === 'JOIN_HELLO' && isHost) {
       if (roomPhase !== 'lobby' || oppLeftMatch) {
@@ -345,6 +376,7 @@ function connectBroker(code, asHost) {
         return;
       }
       roomPhase = 'draft';
+      lastClientPacketTime = performance.now();
       sendNet({ type: 'HOST_WELCOME' });
       initDraft();
       showScreen('draftScreen');
@@ -358,6 +390,7 @@ function connectBroker(code, asHost) {
       if (roomPhase !== 'lobby') return;
       roomPhase = 'draft';
       lastHostPacketTime = performance.now();
+      startClientPingLoop();
       initDraft();
       showScreen('draftScreen');
     } else if (data.type === 'READY') {
@@ -366,6 +399,7 @@ function connectBroker(code, asHost) {
     } else if (data.type === 'START_MATCH' && !isHost) {
       roomPhase = 'playing';
       lastHostPacketTime = performance.now();
+      startClientPingLoop();
       startMatch();
     } else if (data.type === 'PLAY_CARD' && isHost) {
       if (roomPhase === 'playing') {
@@ -380,6 +414,7 @@ function connectBroker(code, asHost) {
       showEmotePopup(data.emoteId || data.emoji, true);
     } else if (data.type === 'GAME_OVER' && !isHost) {
       roomPhase = 'ended';
+      stopClientPingLoop();
       showGameOver(data.bluePct, data.redPct);
     } else if (data.type === 'REMATCH_VOTE') {
       if (oppLeftMatch) return;
@@ -388,6 +423,8 @@ function connectBroker(code, asHost) {
       checkBothRematch();
     } else if (data.type === 'START_REMATCH' && !isHost) {
       roomPhase = 'draft';
+      lastHostPacketTime = performance.now();
+      startClientPingLoop();
       initDraft();
       showScreen('draftScreen');
     } else if (data.type === 'PLAYER_LEFT') {
@@ -396,7 +433,8 @@ function connectBroker(code, asHost) {
   });
 
   client.on('close', () => {
-    if (!isBotMode && (roomPhase === 'playing' || roomPhase === 'draft')) {
+    stopClientPingLoop();
+    if (!isBotMode && (roomPhase === 'playing' || roomPhase === 'draft' || roomPhase === 'ended')) {
       if (isHost) {
         stopHostDueToDisconnect();
       } else {
@@ -406,7 +444,8 @@ function connectBroker(code, asHost) {
   });
 
   client.on('offline', () => {
-    if (!isBotMode && (roomPhase === 'playing' || roomPhase === 'draft')) {
+    stopClientPingLoop();
+    if (!isBotMode && (roomPhase === 'playing' || roomPhase === 'draft' || roomPhase === 'ended')) {
       if (isHost) {
         stopHostDueToDisconnect();
       } else {
@@ -437,20 +476,57 @@ function joinRoom() {
   connectBroker(code, false);
 }
 
-// ================= ДРАФТ КОЛОДЫ =================
-function initDraft() {
-  myDeck = [];
-  myReady = false;
-  oppReady = false;
-  document.getElementById('readyBtn').disabled = true;
-  document.getElementById('readyStatus').innerText = '';
-  document.getElementById('draftCounter').innerText = 'Выбрано: 0 / 6';
+// ================= ДРАФТ КОЛОДЫ (ИГРОК И БОТ) =================
+function onToggleBotRandomDeck(checked) {
+  botRandomDeck = checked;
+  const hintEl = document.getElementById('botDraftHint');
+  const readyBtn = document.getElementById('readyBtn');
+
+  if (botRandomDeck) {
+    draftStep = 'player';
+    botCustomDeck = [];
+    if (hintEl) hintEl.innerText = 'Бот возьмёт 6 случайных карт перед началом боя.';
+    if (readyBtn) readyBtn.innerText = 'В бой!';
+    renderDraftCards();
+  } else {
+    if (hintEl) {
+      hintEl.innerText = draftStep === 'player'
+        ? 'Шаг 1: выбери свои 6 карт, затем нажми «Далее: колода бота».'
+        : 'Шаг 2: выбери 6 карт для колоды бота.';
+    }
+    if (readyBtn) {
+      readyBtn.innerText = draftStep === 'player' ? 'Далее: колода бота →' : 'В бой!';
+    }
+  }
+}
+
+function renderDraftCards() {
+  const titleEl = document.getElementById('draftTitle');
+  const counterEl = document.getElementById('draftCounter');
+  const readyBtn = document.getElementById('readyBtn');
+  const activeArr = draftStep === 'bot' ? botCustomDeck : myDeck;
+
+  if (titleEl) {
+    titleEl.innerText = draftStep === 'bot' ? '🤖 Колода бота' : 'Твоя колода';
+    titleEl.style.color = draftStep === 'bot' ? '#ff6b81' : '#fff';
+  }
+  if (counterEl) {
+    counterEl.innerText = `Выбрано: ${activeArr.length} / 6`;
+  }
+  if (readyBtn) {
+    readyBtn.disabled = activeArr.length !== 6 || myReady;
+    if (isBotMode && !botRandomDeck && draftStep === 'player') {
+      readyBtn.innerText = 'Далее: колода бота →';
+    } else {
+      readyBtn.innerText = 'В бой!';
+    }
+  }
 
   const gridEl = document.getElementById('allCardsGrid');
   gridEl.innerHTML = '';
   Object.values(CARDS).forEach(card => {
     const el = document.createElement('div');
-    el.className = 'draft-card';
+    el.className = 'draft-card' + (activeArr.includes(card.id) ? ' selected' : '');
     const sizeText = card.footprint > 0 ? `${card.footprint}×${card.footprint}` : 'Везде';
     el.innerHTML = `
       <div class="cost">${card.cost}</div>
@@ -461,23 +537,58 @@ function initDraft() {
     `;
     el.onclick = () => {
       if (myReady) return;
-      const idx = myDeck.indexOf(card.id);
+      const targetArr = draftStep === 'bot' ? botCustomDeck : myDeck;
+      const idx = targetArr.indexOf(card.id);
       if (idx > -1) {
-        myDeck.splice(idx, 1);
+        targetArr.splice(idx, 1);
         el.classList.remove('selected');
-      } else if (myDeck.length < 6) {
-        myDeck.push(card.id);
+      } else if (targetArr.length < 6) {
+        targetArr.push(card.id);
         el.classList.add('selected');
       }
-      document.getElementById('draftCounter').innerText = `Выбрано: ${myDeck.length} / 6`;
-      document.getElementById('readyBtn').disabled = myDeck.length !== 6;
+      if (counterEl) counterEl.innerText = `Выбрано: ${targetArr.length} / 6`;
+      if (readyBtn) readyBtn.disabled = targetArr.length !== 6;
     };
     gridEl.appendChild(el);
   });
 }
 
+function initDraft() {
+  myDeck = [];
+  myReady = false;
+  oppReady = false;
+  draftStep = 'player';
+  if (!isBotMode) {
+    botRandomDeck = true;
+    botCustomDeck = [];
+  } else if (botRandomDeck) {
+    botCustomDeck = [];
+  }
+
+  const botBox = document.getElementById('botDraftBox');
+  const chkBotRand = document.getElementById('chkBotRandomDeck');
+  if (botBox) botBox.style.display = isBotMode ? 'flex' : 'none';
+  if (chkBotRand) chkBotRand.checked = botRandomDeck;
+
+  document.getElementById('readyStatus').innerText = '';
+  onToggleBotRandomDeck(botRandomDeck);
+  renderDraftCards();
+}
+
 function confirmDeck() {
-  if (myDeck.length !== 6) return;
+  if (isBotMode && !botRandomDeck && draftStep === 'player') {
+    if (myDeck.length !== 6) return;
+    draftStep = 'bot';
+    botCustomDeck = [];
+    const hintEl = document.getElementById('botDraftHint');
+    if (hintEl) hintEl.innerText = 'Шаг 2: выбери 6 карт для колоды бота.';
+    renderDraftCards();
+    return;
+  }
+
+  const activeArr = draftStep === 'bot' ? botCustomDeck : myDeck;
+  if (activeArr.length !== 6) return;
+
   myReady = true;
   document.getElementById('readyBtn').disabled = true;
   if (isBotMode) {
@@ -493,23 +604,35 @@ function confirmDeck() {
 function checkBothReady() {
   if (myReady && oppReady && isHost) {
     roomPhase = 'playing';
+    lastClientPacketTime = performance.now();
     sendNet({ type: 'START_MATCH' });
     startMatch();
   }
 }
 
 // ================= КОНЕЦ МАТЧА И ОТКЛЮЧЕНИЕ ХОСТА / СОПЕРНИКА =================
+function resetDebugOptions() {
+  if (typeof debugShowHp !== 'undefined') debugShowHp = false;
+  if (typeof debugShowStats !== 'undefined') debugShowStats = false;
+  if (typeof debugInfElixir !== 'undefined') debugInfElixir = false;
+  if (typeof debugPauseTimer !== 'undefined') debugPauseTimer = false;
+  if (typeof debugDisableBot !== 'undefined') debugDisableBot = false;
+  if (typeof syncAdminCheckboxes === 'function') syncAdminCheckboxes();
+  if (typeof closeAdminPanel === 'function') closeAdminPanel();
+}
+
 function stopHostDueToDisconnect() {
   if (roomPhase === 'ended' || roomPhase === 'idle') return;
   gameRunning = false;
   roomPhase = 'ended';
   oppLeftMatch = true;
+  resetDebugOptions();
   if (typeof closeEmoteMenu === 'function') closeEmoteMenu();
-  resetEndScreenUI();
+  resetEndScreenUI('Соперник покинул игру');
   showScreen('endScreen');
   const title = document.getElementById('winnerTitle');
-  title.innerText = '🚪 Вы покинули игру';
-  title.style.color = '#ff6b81';
+  title.innerText = '🚪 Соперник покинул игру';
+  title.style.color = '#ffa502';
   const { blueExact } = calcExactScore();
   const bluePct = Math.round(blueExact);
   document.getElementById('finalScoreText').innerText = `Синие: ${bluePct}% — Красные: ${100 - bluePct}%`;
@@ -520,16 +643,16 @@ function handleOpponentLeft(wasHost = false) {
   oppLeftMatch = true;
   myRematch = false;
   oppRematch = false;
+  stopClientPingLoop();
+  resetDebugOptions();
 
-  const leaveMsg = (wasHost || !isHost)
-    ? 'Создатель комнаты покинул игру'
-    : 'Соперник покинул игру';
+  const leaveMsg = 'Соперник покинул игру';
 
   if (gameRunning || roomPhase === 'playing' || roomPhase === 'draft') {
     gameRunning = false;
     roomPhase = 'ended';
     if (typeof closeEmoteMenu === 'function') closeEmoteMenu();
-    resetEndScreenUI();
+    resetEndScreenUI(leaveMsg);
     showScreen('endScreen');
     const title = document.getElementById('winnerTitle');
     title.innerText = '🚪 ' + leaveMsg;
@@ -541,7 +664,7 @@ function handleOpponentLeft(wasHost = false) {
   updateEndScreenStatus(leaveMsg);
 }
 
-function resetEndScreenUI() {
+function resetEndScreenUI(customLeaveMsg) {
   myRematch = false;
   oppRematch = false;
   const rematchBtn = document.getElementById('rematchBtn');
@@ -552,7 +675,7 @@ function resetEndScreenUI() {
     rematchBtn.innerText = '🔄 Играть ещё';
   }
   if (statusEl) {
-    statusEl.innerText = oppLeftMatch ? 'Создатель комнаты покинул игру.' : '';
+    statusEl.innerText = oppLeftMatch ? (customLeaveMsg || 'Соперник покинул игру') : '';
     statusEl.style.color = oppLeftMatch ? '#ff6b81' : '#a4b0be';
   }
 }
@@ -565,7 +688,7 @@ function updateEndScreenStatus(customLeaveMsg) {
   if (oppLeftMatch) {
     rematchBtn.style.display = 'none';
     statusEl.style.color = '#ff6b81';
-    statusEl.innerText = customLeaveMsg || (!isHost ? 'Создатель комнаты покинул игру.' : 'Соперник покинул игру.');
+    statusEl.innerText = customLeaveMsg || 'Соперник покинул игру';
     return;
   }
 
@@ -597,6 +720,7 @@ function requestRematch() {
 function checkBothRematch() {
   if (myRematch && oppRematch && isHost && !oppLeftMatch) {
     roomPhase = 'draft';
+    lastClientPacketTime = performance.now();
     sendNet({ type: 'START_REMATCH' });
     initDraft();
     showScreen('draftScreen');
@@ -606,6 +730,9 @@ function checkBothRematch() {
 function leaveMatchToMenu() {
   gameRunning = false;
   roomPhase = 'idle';
+  stopClientPingLoop();
+  resetDebugOptions();
+
   if (!isBotMode) {
     sendNet({ type: 'PLAYER_LEFT' });
     if (client) {
@@ -630,26 +757,33 @@ function leaveMatchToMenu() {
   showScreen('lobbyScreen');
 }
 
-// Защита от зависания при возврате во вкладку (visibilitychange) и реальном закрытии страницы (pagehide)
+// Защита от зависания при возврате во вкладку (visibilitychange) и закрытии страницы (beforeunload / pagehide)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     if (roomPhase === 'ended' || oppLeftMatch) {
       gameRunning = false;
-    } else if (!isHost && !isBotMode && roomPhase === 'playing') {
-      // При возврате во вкладку клиента даём свежий буфер времени на получение пакета STATE
-      lastHostPacketTime = performance.now();
+    } else if (isHost && !isBotMode && (roomPhase === 'playing' || roomPhase === 'draft')) {
+      if (lastClientPacketTime > 0 && (performance.now() - lastClientPacketTime) > HEARTBEAT_TIMEOUT_MS) {
+        handleOpponentLeft(false);
+      }
+    } else if (!isHost && !isBotMode && (roomPhase === 'playing' || roomPhase === 'draft')) {
+      if (lastHostPacketTime > 0 && (performance.now() - lastHostPacketTime) > HEARTBEAT_TIMEOUT_MS) {
+        sendNet({ type: 'PLAYER_LEFT' });
+        handleOpponentLeft(true);
+      }
     }
   }
 });
 
-// pagehide с persisted === false срабатывает при реальном закрытии вкладки, а не при простом сворачивании
-window.addEventListener('pagehide', (e) => {
-  if (!e.persisted && !isBotMode && client && client.connected && roomTopic && roomPhase !== 'idle' && roomPhase !== 'ended') {
+function notifyTabClosing() {
+  if (!isBotMode && client && client.connected && roomTopic && roomPhase !== 'idle') {
     sendNet({ type: 'PLAYER_LEFT' });
-    if (isHost) {
-      stopHostDueToDisconnect();
-    }
   }
+}
+
+window.addEventListener('beforeunload', notifyTabClosing);
+window.addEventListener('pagehide', (e) => {
+  if (!e.persisted) notifyTabClosing();
 });
 
 // ================= МЕНЮ КАСТОМНЫХ ЭМОЦИЙ =================
