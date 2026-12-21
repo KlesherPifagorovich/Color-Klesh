@@ -10,6 +10,8 @@ let damagePopups = [];
 let debugShowHp = false;
 let debugShowStats = false;
 let debugInfElixir = false;
+let debugPauseTimer = false;
+let debugDisableBot = false;
 
 let elixir = 5;
 let hand = [];
@@ -60,7 +62,7 @@ function initBotAI() {
 }
 
 function updateBotAI(dt) {
-  if (!isBotMode) return;
+  if (!isBotMode || debugDisableBot) return;
   const regenRate = isOvertime ? 1.5 : 0.75;
   botElixir = Math.min(10, botElixir + dt * regenRate);
 
@@ -305,59 +307,59 @@ function handlePlayCard(team, cardId, x, y) {
   const troopDirY = team === 1 ? -1 : 1;
   const troopForwardAngle = troopDirY === -1 ? -Math.PI / 2 : Math.PI / 2;
 
-  if (c.type === 'building_cart') {
-    const initSpd = c.initialSpeed || (20.0 * CELL);
-    const dur = c.moveDuration || 6.0;
+   if (c.type === 'building_cart') {
     entities.push({
       id: Math.random(), team, cardId, x: spawnX, y: spawnY,
       hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
       isBuilding: true, pushable: true, footprint: 3, radius: 1.45 * CELL,
-      mass: c.mass || 10, flying: false, canHitAir: true,
-      vx: 0, vy: troopDirY * initSpd,
-      moveTimer: dur,
-      moveDuration: dur,
-      initialSpeed: initSpd,
+      mass: c.mass || 10, flying: false, canHitAir: false,
+      vx: 0, vy: troopDirY * c.initialSpeed,
+      moveTimer: c.moveDuration,
+      moveDuration: c.moveDuration,
+      initialSpeed: c.initialSpeed,
       slideDirY: troopDirY,
       angle: troopForwardAngle,
       rotAccum: 0
     });
   } else if (c.type === 'unit_swarm') {
-    for (let i = 0; i < 15; i++) {
-      const ang = (i / 15) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
-      const dist = (0.3 + (i % 3) * 0.55) * CELL;
-      const mx = clamp(spawnX + Math.cos(ang) * dist, c.radius + 2, W - c.radius - 2);
-      const my = clamp(spawnY + Math.sin(ang) * dist, c.radius + 2, H - c.radius - 2);
-      entities.push({
-        id: Math.random(), team, cardId, x: mx, y: my,
-        hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
-        isBuilding: false, radius: c.radius, mass: c.mass || 1,
-        flying: false, canHitAir: false,
-        vx: 0, vy: 0,
-        targetId: null, isAttacking: false,
-        angle: troopForwardAngle + (Math.random() - 0.5) * 0.4,
-        wanderTimer: 0.8 + Math.random() * 1.2,
-        atkCd: 1 / c.atkSpeed
-      });
+    const rowOffsets = [-0.85, 0, 0.85];
+    const colOffsets = [-1.2, -0.6, 0, 0.6, 1.2];
+    for (let rIdx = 0; rIdx < 3; rIdx++) {
+      for (let cIdx = 0; cIdx < 5; cIdx++) {
+        const jitterX = (Math.random() - 0.5) * 0.3 * CELL;
+        const jitterY = (Math.random() - 0.5) * 0.3 * CELL;
+        const mx = clamp(spawnX + colOffsets[cIdx] * CELL + jitterX, c.radius + 2, W - c.radius - 2);
+        const my = clamp(spawnY + rowOffsets[rIdx] * CELL + jitterY, c.radius + 2, H - c.radius - 2);
+        entities.push({
+          id: Math.random(), team, cardId, x: mx, y: my,
+          hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
+          isBuilding: false, radius: c.radius, mass: c.mass || 1,
+          flying: false, canHitAir: false,
+          vx: 0, vy: 0,
+          targetId: null, isAttacking: false,
+          angle: troopForwardAngle + (Math.random() - 0.5) * 0.3,
+          wanderTimer: 0.8 + Math.random() * 1.2,
+          atkCd: 1 / c.atkSpeed
+        });
+      }
     }
   } else if (c.type === 'spell_shield') {
     const rPx = c.radiusCells * CELL;
     effects.push({ type: 'shield_wave', x: spawnX, y: spawnY, r: rPx, team, ttl: 0.4 });
-
-    const affected = entities.filter(
+    const alliesInRadius = entities.filter(
       e => e.team === team && e.hp > 0 && Math.hypot(e.x - spawnX, e.y - spawnY) <= rPx
     );
-    const groupsByCard = {};
-    for (const ally of affected) {
-      if (!groupsByCard[ally.cardId]) groupsByCard[ally.cardId] = [];
-      groupsByCard[ally.cardId].push(ally);
-    }
-
-    Object.values(groupsByCard).forEach(group => {
-      const perUnitShield = Math.max(1, Math.round(c.shieldHp / group.length));
-      group.forEach(ally => {
-        ally.shield = perUnitShield;
-        ally.maxShield = perUnitShield;
-      });
+    const countsByType = {};
+    alliesInRadius.forEach(e => {
+      countsByType[e.cardId] = (countsByType[e.cardId] || 0) + 1;
+    });
+    alliesInRadius.forEach(e => {
+      const groupCount = countsByType[e.cardId] || 1;
+      const newShield = Math.round(c.shieldHp / groupCount);
+      if (newShield > (e.shield || 0)) {
+        e.shield = newShield;
+        e.maxShield = Math.max(e.maxShield || 0, newShield);
+      }
     });
   } else if (c.type === 'building_mortar') {
     const fixedX = (bounds.c0 + 2) * CELL;
@@ -424,17 +426,20 @@ function handlePlayCard(team, cardId, x, y) {
 
 // ================= ОСНОВНОЙ ЦИКЛ СИМУЛЯЦИИ ХОСТА =================
 function updateHost(dt) {
-  gameTime -= dt;
-  if (gameTime <= 0) {
-    if (!isOvertime) {
-      isOvertime = true;
-      gameTime = 30;
-    } else {
-      gameTime = 0;
-      finishMatch();
-      return;
+  if (!debugPauseTimer) {
+    gameTime -= dt;
+    if (gameTime <= 0) {
+      if (!isOvertime) {
+        isOvertime = true;
+        gameTime = 30;
+      } else {
+        gameTime = 0;
+        finishMatch();
+        return;
+      }
     }
   }
+
 
   updateBotAI(dt);
 
@@ -806,11 +811,13 @@ function updateProjectiles(dt) {
       const sawMass = p.mass || 7;
 
       for (const e of entities) {
-        if (e.flying || e.hp <= 0 || p.hitCooldowns[e.id]) continue;
-        const dx = p.x - e.x;
-        const dy = p.y - e.y;
-        const dist = Math.hypot(dx, dy);
-        const minDist = p.radius + e.radius;
+        if (e.flying) continue;
+        if (e.team !== p.team && Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + 4) {
+          applyDamage(e, p.dmg, false);
+          projectiles.splice(i, 1);
+          break;
+        }
+      }
 
         if (dist < minDist) {
           p.hitCooldowns[e.id] = 0.22;
