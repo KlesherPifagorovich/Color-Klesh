@@ -119,7 +119,7 @@ const CARDS = {
     id: 'cart', name: 'Тележка', cost: 2, icon: '🛒', type: 'building_cart',
     footprint: 3, mass: 10,
     desc: 'Мощный рывок на 50% поля и плавное торможение 6 сек, 2 пушки',
-    hp: BASE_CART_HP, dmg: 135, rotSpeed: Math.PI,
+    hp: BASE_CART_HP, dmg: 135, rotSpeed: (Math.PI * 2) / 2.5,
     shootStep: Math.PI / 8,
     slideDist: H * 0.50,
     moveDuration: 6.0
@@ -175,7 +175,7 @@ const CARDS = {
     id: 'rockets', name: 'Три ракеты', cost: 2, icon: '🚀', type: 'spell_rockets',
     footprint: 5,
     desc: '3 быстрые ракеты: бьют по земле и воздуху (1500 урона каждая)',
-    dmg: 1500, speed: 25 * CELL, splashCells: 2.5
+    dmg: 1500, speed: 30 * CELL, splashCells: 2.5
   }
 };
 
@@ -206,6 +206,7 @@ const HEARTBEAT_TIMEOUT_MS = 12000;
 let lastHostPacketTime = 0;
 let lastClientPacketTime = 0;
 let clientPingTimer = null;
+let draftWatchdogTimer = null;
 
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -282,6 +283,33 @@ function stopClientPingLoop() {
   if (clientPingTimer) {
     clearInterval(clientPingTimer);
     clientPingTimer = null;
+  }
+}
+
+function startDraftWatchdog() {
+  stopDraftWatchdog();
+  if (isBotMode) return;
+  draftWatchdogTimer = setInterval(() => {
+    if (isBotMode || oppLeftMatch || roomPhase !== 'draft') {
+      if (roomPhase !== 'draft') stopDraftWatchdog();
+      return;
+    }
+    const now = performance.now();
+    if (isHost && lastClientPacketTime > 0 && (now - lastClientPacketTime) > HEARTBEAT_TIMEOUT_MS) {
+      stopDraftWatchdog();
+      handleOpponentLeft(false);
+    } else if (!isHost && lastHostPacketTime > 0 && (now - lastHostPacketTime) > HEARTBEAT_TIMEOUT_MS) {
+      stopDraftWatchdog();
+      sendNet({ type: 'PLAYER_LEFT' });
+      handleOpponentLeft(true);
+    }
+  }, 1000);
+}
+
+function stopDraftWatchdog() {
+  if (draftWatchdogTimer) {
+    clearInterval(draftWatchdogTimer);
+    draftWatchdogTimer = null;
   }
 }
 
@@ -378,6 +406,7 @@ function connectBroker(code, asHost) {
       roomPhase = 'draft';
       lastClientPacketTime = performance.now();
       sendNet({ type: 'HOST_WELCOME' });
+      startDraftWatchdog();
       initDraft();
       showScreen('draftScreen');
     } else if (data.type === 'ROOM_BUSY' && !isHost) {
@@ -391,12 +420,14 @@ function connectBroker(code, asHost) {
       roomPhase = 'draft';
       lastHostPacketTime = performance.now();
       startClientPingLoop();
+      startDraftWatchdog();
       initDraft();
       showScreen('draftScreen');
     } else if (data.type === 'READY') {
       oppReady = true;
       checkBothReady();
     } else if (data.type === 'START_MATCH' && !isHost) {
+      stopDraftWatchdog();
       roomPhase = 'playing';
       lastHostPacketTime = performance.now();
       startClientPingLoop();
@@ -425,6 +456,7 @@ function connectBroker(code, asHost) {
       roomPhase = 'draft';
       lastHostPacketTime = performance.now();
       startClientPingLoop();
+      startDraftWatchdog();
       initDraft();
       showScreen('draftScreen');
     } else if (data.type === 'PLAYER_LEFT') {
@@ -434,6 +466,7 @@ function connectBroker(code, asHost) {
 
   client.on('close', () => {
     stopClientPingLoop();
+    stopDraftWatchdog();
     if (!isBotMode && (roomPhase === 'playing' || roomPhase === 'draft' || roomPhase === 'ended')) {
       if (isHost) {
         stopHostDueToDisconnect();
@@ -445,6 +478,7 @@ function connectBroker(code, asHost) {
 
   client.on('offline', () => {
     stopClientPingLoop();
+    stopDraftWatchdog();
     if (!isBotMode && (roomPhase === 'playing' || roomPhase === 'draft' || roomPhase === 'ended')) {
       if (isHost) {
         stopHostDueToDisconnect();
@@ -603,6 +637,7 @@ function confirmDeck() {
 
 function checkBothReady() {
   if (myReady && oppReady && isHost) {
+    stopDraftWatchdog();
     roomPhase = 'playing';
     lastClientPacketTime = performance.now();
     sendNet({ type: 'START_MATCH' });
@@ -626,6 +661,7 @@ function stopHostDueToDisconnect() {
   gameRunning = false;
   roomPhase = 'ended';
   oppLeftMatch = true;
+  stopDraftWatchdog();
   resetDebugOptions();
   if (typeof closeEmoteMenu === 'function') closeEmoteMenu();
   resetEndScreenUI('Соперник покинул игру');
@@ -644,6 +680,7 @@ function handleOpponentLeft(wasHost = false) {
   myRematch = false;
   oppRematch = false;
   stopClientPingLoop();
+  stopDraftWatchdog();
   resetDebugOptions();
 
   const leaveMsg = 'Соперник покинул игру';
@@ -722,6 +759,7 @@ function checkBothRematch() {
     roomPhase = 'draft';
     lastClientPacketTime = performance.now();
     sendNet({ type: 'START_REMATCH' });
+    startDraftWatchdog();
     initDraft();
     showScreen('draftScreen');
   }
@@ -731,6 +769,7 @@ function leaveMatchToMenu() {
   gameRunning = false;
   roomPhase = 'idle';
   stopClientPingLoop();
+  stopDraftWatchdog();
   resetDebugOptions();
 
   if (!isBotMode) {
