@@ -69,10 +69,15 @@ function syncAdminCheckboxes() {
   const cbHp = document.getElementById('chkDebugHp');
   const cbStats = document.getElementById('chkDebugStats');
   const cbElixir = document.getElementById('chkDebugElixir');
+  const cbPause = document.getElementById('chkDebugPauseTimer');
+  const cbNoBot = document.getElementById('chkDebugDisableBot');
   if (cbHp) cbHp.checked = debugShowHp;
   if (cbStats) cbStats.checked = debugShowStats;
   if (cbElixir) cbElixir.checked = debugInfElixir;
+  if (cbPause) cbPause.checked = debugPauseTimer;
+  if (cbNoBot) cbNoBot.checked = debugDisableBot;
 }
+
 
 // Открытие админ-панели по тройному клику по таймеру
 let timerClickCount = 0;
