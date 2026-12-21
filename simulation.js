@@ -6,17 +6,17 @@ let waves = [];
 let effects = [];
 let damagePopups = [];
 
-// Флаги отладки (Админ-панель)
+let elixir = 5;
+let hand = [];
+let drawQueue = [];
+let selectedSlot = 0;
+
+// Флаги админ-панели отладки
 let debugShowHp = false;
 let debugShowStats = false;
 let debugInfElixir = false;
 let debugPauseTimer = false;
 let debugDisableBot = false;
-
-let elixir = 5;
-let hand = [];
-let drawQueue = [];
-let selectedSlot = 0;
 
 // Состояние ИИ-бота
 let botElixir = 5;
@@ -32,25 +32,6 @@ let lastFrame = 0;
 let netTimer = 0;
 
 function clamp(val, min, max) { return Math.max(min, Math.min(max, val)); }
-
-// ================= БЫСТРЫЕ ДЕЙСТВИЯ АДМИН-ПАНЕЛИ =================
-function adminClearEntities() {
-  entities = [];
-  projectiles = [];
-  waves = [];
-  effects = [];
-  damagePopups = [];
-}
-
-function adminResetMap() {
-  grid = Array.from({ length: ROWS }, (_, r) =>
-    Array.from({ length: COLS }, () => (r >= ROWS / 2 ? 1 : 2))
-  );
-  waves = [];
-  if (typeof lastRenderedBluePct !== 'undefined') {
-    lastRenderedBluePct = -1;
-  }
-}
 
 function initBotAI() {
   botElixir = 5;
@@ -83,7 +64,7 @@ function updateBotAI(dt) {
   for (let attempt = 0; attempt < 25; attempt++) {
     let rx, ry;
     if (card.type === 'spell_shield') {
-      const allies = entities.filter(e => e.team === 2);
+      const allies = entities.filter(e => e.team === 2 && e.hp > 0);
       if (allies.length === 0) return;
       const targetAlly = allies[Math.floor(Math.random() * allies.length)];
       rx = targetAlly.x;
@@ -110,6 +91,17 @@ function getFootprintBounds(x, y, footprint) {
   const c0 = cx - halfLow;
   const r0 = cy - halfLow;
   return { c0, r0, c1: c0 + footprint - 1, r1: r0 + footprint - 1 };
+}
+
+function getSawLaunchVelocity(team, spawnX, speed) {
+  const normX = clamp((spawnX - W / 2) / (W / 2), -1, 1);
+  const maxAng = Math.PI / 3; // до 60° у края поля
+  const ang = normX * maxAng;
+  const dirY = team === 1 ? -1 : 1;
+  return {
+    vx: Math.sin(ang) * speed,
+    vy: dirY * Math.cos(ang) * speed
+  };
 }
 
 function canPlaceCard(team, cardId, x, y) {
@@ -175,62 +167,31 @@ function paintRadius(x, y, radiusCells, team) {
   return changed;
 }
 
-// ================= ВСПЛЫВАЮЩИЕ ЧИСЛА УРОНА СО СТАКАМИ (1.5 СЕК) =================
-function recordDamagePopup(target, shieldDealt, hpDealt) {
-  if (!target || (shieldDealt <= 0 && hpDealt <= 0)) return;
-  const targetId = target.id;
-  const x = target.x;
-  const y = target.y;
-  const offsetTop = (target.radius || 12) + 14;
+// ================= ВСПЛЫВАЮЩИЕ СТАКИ УРОНА =================
+function addDamagePopup(target, kind, amount) {
+  const rounded = Math.round(amount);
+  if (rounded <= 0) return;
 
-  if (shieldDealt > 0) {
-    const roundedShield = Math.round(shieldDealt);
-    if (roundedShield > 0) {
-      let existingShield = damagePopups.find(p => p.targetId === targetId && p.kind === 'shield' && p.ttl > 0);
-      if (existingShield) {
-        existingShield.amount += roundedShield;
-        existingShield.ttl = 1.5;
-        existingShield.x = x;
-        existingShield.y = y;
-        existingShield.popScale = 1.38;
-      } else {
-        damagePopups.push({
-          targetId,
-          kind: 'shield',
-          amount: roundedShield,
-          x,
-          y,
-          offsetTop,
-          ttl: 1.5,
-          popScale: 1.32
-        });
-      }
-    }
-  }
-
-  if (hpDealt > 0) {
-    const roundedHp = Math.round(hpDealt);
-    if (roundedHp > 0) {
-      let existingHp = damagePopups.find(p => p.targetId === targetId && p.kind === 'hp' && p.ttl > 0);
-      if (existingHp) {
-        existingHp.amount += roundedHp;
-        existingHp.ttl = 1.5;
-        existingHp.x = x;
-        existingHp.y = y;
-        existingHp.popScale = 1.38;
-      } else {
-        damagePopups.push({
-          targetId,
-          kind: 'hp',
-          amount: roundedHp,
-          x,
-          y,
-          offsetTop,
-          ttl: 1.5,
-          popScale: 1.32
-        });
-      }
-    }
+  const existing = damagePopups.find(
+    dp => dp.targetId === target.id && dp.kind === kind && dp.ttl > 0.25
+  );
+  if (existing) {
+    existing.amount += rounded;
+    existing.x = target.x;
+    existing.y = target.y;
+    existing.ttl = 1.5;
+    existing.popScale = 1.25;
+  } else {
+    damagePopups.push({
+      targetId: target.id,
+      kind,
+      amount: rounded,
+      x: target.x,
+      y: target.y,
+      offsetTop: (target.radius || 12) + 14,
+      ttl: 1.5,
+      popScale: 1.15
+    });
   }
 }
 
@@ -238,16 +199,13 @@ function updateDamagePopups(dt) {
   for (let i = damagePopups.length - 1; i >= 0; i--) {
     const dp = damagePopups[i];
     dp.ttl -= dt;
-    if (dp.popScale > 1.0) {
-      dp.popScale = Math.max(1.0, dp.popScale - dt * 2.4);
+    if (dp.popScale > 1) {
+      dp.popScale = Math.max(1, dp.popScale - dt * 1.4);
     }
-    // Если цель ещё жива — привязываем координаты к ней; если погибла — оставляем последние координаты
-    if (dp.targetId !== undefined && dp.targetId !== null) {
-      const owner = entities.find(e => e.id === dp.targetId);
-      if (owner && owner.hp > 0) {
-        dp.x = owner.x;
-        dp.y = owner.y;
-      }
+    const ent = entities.find(e => e.id === dp.targetId);
+    if (ent && ent.hp > 0) {
+      dp.x = ent.x;
+      dp.y = ent.y;
     }
     if (dp.ttl <= 0) {
       damagePopups.splice(i, 1);
@@ -256,35 +214,24 @@ function updateDamagePopups(dt) {
 }
 
 function applyDamage(target, amount, pierceShield = false) {
-  if (!target || amount <= 0 || target.hp <= 0) return;
+  if (amount <= 0) return;
 
-  let shieldDealt = 0;
-  let remaining = amount;
-
-  if (!pierceShield && target.shield && target.shield > 0) {
-    shieldDealt = Math.min(target.shield, remaining);
-    target.shield -= shieldDealt;
-    remaining -= shieldDealt;
+  if (pierceShield || !target.shield || target.shield <= 0) {
+    target.hp -= amount;
+    addDamagePopup(target, 'hp', amount);
+  } else {
+    if (target.shield >= amount) {
+      target.shield -= amount;
+      addDamagePopup(target, 'shield', amount);
+    } else {
+      const shieldAbsorbed = target.shield;
+      const rem = amount - shieldAbsorbed;
+      target.shield = 0;
+      target.hp -= rem;
+      addDamagePopup(target, 'shield', shieldAbsorbed);
+      addDamagePopup(target, 'hp', rem);
+    }
   }
-
-  let hpDealt = 0;
-  if (remaining > 0 && target.hp > 0) {
-    hpDealt = Math.min(target.hp, remaining);
-    target.hp -= hpDealt;
-  }
-
-  recordDamagePopup(target, shieldDealt, hpDealt);
-}
-
-// Расчёт вектора скорости Пилы по горизонтальному смещению от центра поля (независимо от Y)
-function getSawLaunchVelocity(team, spawnX, speed) {
-  const normOffset = clamp((spawnX - W / 2) / (W / 2), -1, 1);
-  const angleOffset = normOffset * (30 * Math.PI / 180);
-  const baseAngle = team === 1 ? (-Math.PI / 2 - angleOffset) : (Math.PI / 2 + angleOffset);
-  return {
-    vx: Math.cos(baseAngle) * speed,
-    vy: Math.sin(baseAngle) * speed
-  };
 }
 
 // ================= ВЫСАДКА КАРТ (НА ХОСТЕ) =================
@@ -307,16 +254,17 @@ function handlePlayCard(team, cardId, x, y) {
   const troopDirY = team === 1 ? -1 : 1;
   const troopForwardAngle = troopDirY === -1 ? -Math.PI / 2 : Math.PI / 2;
 
-   if (c.type === 'building_cart') {
+  if (c.type === 'building_cart') {
+    const initSpd = c.initialSpeed || 13.5 * CELL;
     entities.push({
       id: Math.random(), team, cardId, x: spawnX, y: spawnY,
       hp: c.hp, maxHp: c.hp, shield: 0, maxShield: 0,
       isBuilding: true, pushable: true, footprint: 3, radius: 1.45 * CELL,
       mass: c.mass || 10, flying: false, canHitAir: false,
-      vx: 0, vy: troopDirY * c.initialSpeed,
+      vx: 0, vy: troopDirY * initSpd,
       moveTimer: c.moveDuration,
       moveDuration: c.moveDuration,
-      initialSpeed: c.initialSpeed,
+      initialSpeed: initSpd,
       slideDirY: troopDirY,
       angle: troopForwardAngle,
       rotAccum: 0
@@ -440,7 +388,6 @@ function updateHost(dt) {
     }
   }
 
-
   updateBotAI(dt);
 
   for (let i = entities.length - 1; i >= 0; i--) {
@@ -456,13 +403,13 @@ function updateHost(dt) {
         e.moveTimer = Math.max(0, e.moveTimer - dt);
         const curSpeed = Math.hypot(e.vx, e.vy);
         if (curSpeed > 0.01 && prevTimer > 0) {
-          const ratio = Math.pow(e.moveTimer / prevTimer, 3.0);
+          const ratio = Math.pow(e.moveTimer / prevTimer, 1.85);
           e.vx *= ratio;
           e.vy *= ratio;
         } else if (e.moveTimer > 0) {
-          const factor = Math.pow(e.moveTimer / (e.moveDuration || 6.0), 3.0);
+          const factor = Math.pow(e.moveTimer / (e.moveDuration || 6.0), 1.85);
           e.vx = 0;
-          e.vy = e.slideDirY * (e.initialSpeed || 20.0 * CELL) * factor;
+          e.vy = e.slideDirY * (e.initialSpeed || 13.5 * CELL) * factor;
         }
       } else {
         e.vx = 0;
@@ -512,7 +459,7 @@ function updateHost(dt) {
           sx: fixedX, sy: fixedY, x: fixedX, y: fixedY,
           tx: fixedX, ty: targetY,
           vx: 0, vy: 0,
-          t: 0, duration: 1.2, dmg: spec.dmg, airMult: spec.airMult || 1
+          t: 0, duration: 1.2, dmg: spec.dmg, airMult: spec.airMult
         });
       }
     }
@@ -811,13 +758,11 @@ function updateProjectiles(dt) {
       const sawMass = p.mass || 7;
 
       for (const e of entities) {
-        if (e.flying) continue;
-        if (e.team !== p.team && Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + 4) {
-          applyDamage(e, p.dmg, false);
-          projectiles.splice(i, 1);
-          break;
-        }
-      }
+        if (e.flying || e.hp <= 0 || p.hitCooldowns[e.id]) continue;
+        const dx = p.x - e.x;
+        const dy = p.y - e.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = p.radius + e.radius;
 
         if (dist < minDist) {
           p.hitCooldowns[e.id] = 0.22;
@@ -831,10 +776,11 @@ function updateProjectiles(dt) {
             if (enemyTotalHp < p.hp) {
               p.hp -= enemyTotalHp;
               applyDamage(e, enemyTotalHp, false);
+              e.hp = 0;
+              e.shield = 0;
             } else {
-              const hitDmg = p.hp;
+              applyDamage(e, p.hp, false);
               p.hp = 0;
-              applyDamage(e, hitDmg, false);
             }
           }
 
@@ -930,6 +876,7 @@ function updateProjectiles(dt) {
       }
 
       for (const e of entities) {
+        if (e.flying) continue;
         if (e.team !== p.team && Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + 4) {
           applyDamage(e, p.dmg, false);
           projectiles.splice(i, 1);
@@ -983,16 +930,15 @@ function updateProjectiles(dt) {
       p.t += dt / p.duration;
       const curX = p.sx + (p.tx - p.sx) * p.t;
       const curY = p.sy + (p.ty - p.sy) * p.t;
-      const baseArc = Math.max(0, 4 * p.t * (1 - p.t));
-      const height = Math.pow(baseArc, 0.45);
+      const height = 4 * p.t * (1 - p.t);
       p.x = curX;
       p.y = curY;
       p.height = height;
 
-      if (p.t > 0.12 && p.t < 0.88) {
+      if (height > 0.35) {
         for (const e of entities) {
           if (e.team !== p.team && e.flying && Math.hypot(e.x - curX, e.y - curY) <= e.radius + 8) {
-            applyDamage(e, Math.round(p.dmg * (p.airMult || 1)), false);
+            applyDamage(e, Math.round(p.dmg * (p.airMult || 4)), false);
             projectiles.splice(i, 1);
             break;
           }
@@ -1062,7 +1008,7 @@ function updateWaves(dt) {
             if (e.team !== w.team && !w.hitEntities.includes(e.id)) {
               w.hitEntities.push(e.id);
               const falloff = 1 - 0.65 * (r / w.maxRadius);
-              const scaledDmg = Math.round((w.dmg || 1000) * falloff);
+              const scaledDmg = Math.round((w.dmg || 420) * falloff);
               applyDamage(e, scaledDmg, false);
             }
           }
