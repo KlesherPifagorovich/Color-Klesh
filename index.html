@@ -641,6 +641,12 @@
           <input id="chkDebugElixir" type="checkbox" onchange="debugInfElixir = this.checked; if(this.checked) elixir = 10;">
           Бесконечный эликсир
         </label>
+        <label>
+          <input type="checkbox" id="chkDebugPauseTimer" onchange="debugPauseTimer = this.checked"> Остановить таймер
+        </label>
+        <label>
+          <input type="checkbox" id="chkDebugDisableBot" onchange="debugDisableBot = this.checked"> Отключить бота
+        </label>
         <div class="admin-actions-row">
           <button class="admin-btn" onclick="adminClearEntities()">🧹 Очистить всех юнитов</button>
           <button class="admin-btn" onclick="adminResetMap()">🎨 Сбросить карту 50/50</button>
