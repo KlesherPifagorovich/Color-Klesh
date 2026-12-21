@@ -50,6 +50,46 @@ function toggleFullscreen() {
   }
 }
 
+// ================= АДМИН-ПАНЕЛЬ ОТЛАДКИ =================
+function toggleAdminPanel(e) {
+  if (e) e.stopPropagation();
+  const panel = document.getElementById('adminPanel');
+  if (!panel) return;
+  const isOpen = panel.style.display === 'flex';
+  panel.style.display = isOpen ? 'none' : 'flex';
+  if (!isOpen) syncAdminCheckboxes();
+}
+
+function closeAdminPanel() {
+  const panel = document.getElementById('adminPanel');
+  if (panel) panel.style.display = 'none';
+}
+
+function syncAdminCheckboxes() {
+  const cbHp = document.getElementById('chkDebugHp');
+  const cbStats = document.getElementById('chkDebugStats');
+  const cbElixir = document.getElementById('chkDebugElixir');
+  if (cbHp) cbHp.checked = debugShowHp;
+  if (cbStats) cbStats.checked = debugShowStats;
+  if (cbElixir) cbElixir.checked = debugInfElixir;
+}
+
+// Открытие админ-панели по тройному клику по таймеру
+let timerClickCount = 0;
+let timerClickReset = null;
+const timerBadgeEl = document.getElementById('timerText');
+if (timerBadgeEl) {
+  timerBadgeEl.addEventListener('click', () => {
+    timerClickCount++;
+    clearTimeout(timerClickReset);
+    timerClickReset = setTimeout(() => { timerClickCount = 0; }, 600);
+    if (timerClickCount >= 3) {
+      timerClickCount = 0;
+      toggleAdminPanel();
+    }
+  });
+}
+
 // ================= КООРДИНАТЫ 2.5D =================
 function toIso(x, y) {
   const t = clamp(y / H, 0, 1);
@@ -93,6 +133,7 @@ function initEmotePicker() {
 function startMatch() {
   showScreen('gameScreen');
   initEmotePicker();
+  closeAdminPanel();
 
   const exitBtn = document.getElementById('botExitBtn');
   if (exitBtn) {
@@ -106,6 +147,7 @@ function startMatch() {
   projectiles = [];
   waves = [];
   effects = [];
+  damagePopups = [];
 
   lastRenderedBluePct = -1;
   lastRenderedTimerStr = '';
@@ -114,7 +156,7 @@ function startMatch() {
 
   if (isBotMode) initBotAI();
 
-  elixir = 5;
+  elixir = debugInfElixir ? 10 : 5;
   gameTime = 180;
   isOvertime = false;
   selectedSlot = 0;
@@ -174,7 +216,11 @@ function tryDeploySelectedCard(x, y) {
     sendNet({ type: 'PLAY_CARD', cardId, x, y });
   }
 
-  elixir -= card.cost;
+  if (!debugInfElixir) {
+    elixir -= card.cost;
+  } else {
+    elixir = 10;
+  }
   drawQueue.push(cardId);
   hand[selectedSlot] = drawQueue.shift();
   renderHand();
@@ -182,6 +228,11 @@ function tryDeploySelectedCard(x, y) {
 
 window.addEventListener('keydown', (e) => {
   if (!gameRunning) return;
+  if (e.key === '`' || e.key === '~' || e.key === 'ё' || e.key === 'Ё') {
+    e.preventDefault();
+    toggleAdminPanel();
+    return;
+  }
   if (e.key >= '1' && e.key <= '4') {
     selectedSlot = parseInt(e.key, 10) - 1;
     renderHand();
@@ -189,6 +240,7 @@ window.addEventListener('keydown', (e) => {
     selectedSlot = -1;
     renderHand();
     closeEmoteMenu();
+    closeAdminPanel();
   }
 });
 
@@ -352,6 +404,15 @@ function applyClientState(st) {
     };
   });
 
+  // Синхронизация всплывающих стаков урона от хоста к клиенту с отзеркаливанием координат
+  if (Array.isArray(st.damagePopups)) {
+    damagePopups = st.damagePopups.map((dp) => ({
+      ...dp,
+      x: W - dp.x,
+      y: H - dp.y
+    }));
+  }
+
   gameTime = st.gameTime;
   isOvertime = st.isOvertime;
 }
@@ -389,6 +450,8 @@ function updateClientInterpolation(dt) {
     p.y += (p.targetY - p.y) * blend;
   }
 
+  updateDamagePopups(dt);
+
   if (gameTime > 0) {
     gameTime = Math.max(0, gameTime - dt);
   }
@@ -400,21 +463,22 @@ function gameLoop(now) {
   const dt = Math.min(0.05, rawDt);
   lastFrame = now;
 
-  // Увеличенный таймаут 10 сек (10000 мс), чтобы клиент не вылетал зря при сворачивании вкладки хостом на пару секунд
   if (!isHost && !isBotMode && lastHostPacketTime > 0 && (now - lastHostPacketTime) > 10000) {
     handleOpponentLeft(true);
     return;
   }
 
   const regenRate = isOvertime ? 1.5 : 0.75;
-  if (elixir < 10) {
+  if (debugInfElixir) {
+    elixir = 10;
+  } else if (elixir < 10) {
     elixir = Math.min(10, elixir + rawDt * regenRate);
   }
   const fillEl = document.getElementById('elixirFill');
   fillEl.style.width = elixir * 10 + '%';
   fillEl.classList.toggle('x2', isOvertime);
   document.getElementById('elixirText').innerText =
-    `Эликсир: ${Math.floor(elixir)} / 10` + (isOvertime ? ' (x2!)' : '');
+    `Эликсир: ${Math.floor(elixir)} / 10` + (debugInfElixir ? ' (∞)' : (isOvertime ? ' (x2!)' : ''));
 
   const cardsDom = document.querySelectorAll('.hand-card');
   hand.forEach((cid, i) => {
@@ -429,7 +493,7 @@ function gameLoop(now) {
         netTimer = 0;
         sendNet({
           type: 'STATE',
-          state: { g: encodeGrid(grid), entities, projectiles, gameTime, isOvertime }
+          state: { g: encodeGrid(grid), entities, projectiles, damagePopups, gameTime, isOvertime }
         });
       }
     }
@@ -466,7 +530,6 @@ function drawIsoRect(c0, r0, c1, r1, fill, stroke, lineWidth = 1) {
   }
 }
 
-// Предпросмотр дорожки движения Тележки (~50% длины поля вперёд)
 function drawCartPathPreview(spawnX, spawnY, valid) {
   const dirY = myTeam === 1 ? -1 : 1;
   const travelDist = H * 0.50;
@@ -500,7 +563,6 @@ function drawCartPathPreview(spawnX, spawnY, valid) {
   ctx.restore();
 }
 
-// Предпросмотр траектории вылета Пилы и первого отскока от боковой стены
 function drawSawTrajectoryPreview(spawnX, spawnY, valid) {
   const speed = CARDS.saw.speed;
   const r = CARDS.saw.radius;
@@ -605,6 +667,18 @@ function drawCircularSaw(p) {
   ctx.stroke();
   ctx.restore();
 
+  // Хитбокс и характеристики Пилы (если включено в админ-панели)
+  if (debugShowStats) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(iso.x, iso.y, r, r * 0.78, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = '#ff9ff3';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   if (p.hp !== undefined && p.maxHp) {
     const barW = 32 * iso.scale;
     const barY = iso.y - r - 8 * iso.scale;
@@ -612,7 +686,78 @@ function drawCircularSaw(p) {
     ctx.fillRect(iso.x - barW / 2, barY, barW, 4);
     ctx.fillStyle = '#ffa502';
     ctx.fillRect(iso.x - barW / 2, barY, barW * clamp(p.hp / p.maxHp, 0, 1), 4);
+
+    if (debugShowHp) {
+      ctx.save();
+      ctx.font = `700 ${Math.max(9, Math.round(10 * iso.scale))}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 2.5;
+      const hpTxt = `${Math.max(0, Math.round(p.hp))}/${p.maxHp}`;
+      ctx.strokeText(hpTxt, iso.x, barY - 1);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(hpTxt, iso.x, barY - 1);
+      ctx.restore();
+    }
   }
+}
+
+// Отрисовка всплывающих стаков урона по щиту и HP
+function drawDamagePopups() {
+  if (!damagePopups || damagePopups.length === 0) return;
+
+  // Группируем по targetId, чтобы щит отображался чуть выше HP и не перекрывал его
+  const byTarget = new Map();
+  for (const dp of damagePopups) {
+    const key = dp.targetId || `${dp.x}_${dp.y}`;
+    if (!byTarget.has(key)) byTarget.set(key, {});
+    byTarget.get(key)[dp.kind] = dp;
+  }
+
+  byTarget.forEach((group) => {
+    const ref = group.hp || group.shield;
+    if (!ref) return;
+    const iso = toIso(ref.x, ref.y);
+    const sc = iso.scale;
+    const progress = 1 - clamp(ref.ttl / 1.5, 0, 1);
+    const floatUp = progress * 18 * sc;
+    const alpha = ref.ttl < 0.35 ? clamp(ref.ttl / 0.35, 0, 1) : 1;
+
+    let curY = iso.y - (ref.offsetTop || 20) * sc - floatUp;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (group.hp) {
+      const dp = group.hp;
+      const fontSize = Math.round(13 * sc * (dp.popScale || 1));
+      ctx.font = `900 ${Math.max(10, fontSize)}px sans-serif`;
+      const text = `-${dp.amount}`;
+      ctx.strokeStyle = '#1e272e';
+      ctx.lineWidth = 3;
+      ctx.strokeText(text, iso.x, curY);
+      ctx.fillStyle = '#ff6b4a';
+      ctx.fillText(text, iso.x, curY);
+      curY -= (fontSize + 2);
+    }
+
+    if (group.shield) {
+      const dp = group.shield;
+      const fontSize = Math.round(12 * sc * (dp.popScale || 1));
+      ctx.font = `900 ${Math.max(10, fontSize)}px sans-serif`;
+      const text = `🛡️-${dp.amount}`;
+      ctx.strokeStyle = '#1e272e';
+      ctx.lineWidth = 3;
+      ctx.strokeText(text, iso.x, curY);
+      ctx.fillStyle = '#00d2d3';
+      ctx.fillText(text, iso.x, curY);
+    }
+
+    ctx.restore();
+  });
 }
 
 function renderArena(dt) {
@@ -746,6 +891,28 @@ function renderArena(dt) {
     const sc = iso.scale;
     const r = e.radius * sc;
 
+    // Отладка: контур хитбокса и радиуса атаки (debugShowStats)
+    if (debugShowStats) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(iso.x, iso.y, r, r * 0.78, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = '#1dd1a1';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const atkR = spec.range || (spec.rangeCells ? spec.rangeCells * CELL : 0);
+      if (atkR > 0) {
+        const rx = atkR * sc;
+        ctx.beginPath();
+        ctx.ellipse(iso.x, iso.y, rx, rx * 0.78, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 159, 67, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     if (e.flying) {
       ctx.beginPath();
       ctx.ellipse(iso.x, iso.y + 18 * sc, r * 1.1, r * 0.55, 0, 0, Math.PI * 2);
@@ -859,6 +1026,49 @@ function renderArena(dt) {
       ctx.fillStyle = '#00d2d3';
       ctx.fillRect(iconX - barW / 2, barY - 4, barW * clamp(e.shield / e.maxShield, 0, 1), 3);
     }
+
+    // Точные цифры HP / MaxHP и +Щит над полоской здоровья (debugShowHp)
+    if (debugShowHp) {
+      ctx.save();
+      const fSize = Math.max(9, Math.round(10 * sc));
+      ctx.font = `800 ${fSize}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 2.5;
+
+      const topBarY = (e.shield && e.shield > 0) ? (barY - 5) : (barY - 1);
+      const hpStr = `${Math.max(0, Math.round(e.hp))}/${e.maxHp}`;
+      ctx.strokeText(hpStr, iconX, topBarY);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(hpStr, iconX, topBarY);
+
+      if (e.shield && e.shield > 0) {
+        const shStr = `+${Math.round(e.shield)}`;
+        ctx.strokeText(shStr, iconX, topBarY - fSize);
+        ctx.fillStyle = '#00d2d3';
+        ctx.fillText(shStr, iconX, topBarY - fSize);
+      }
+      ctx.restore();
+    }
+
+    // Подпись характеристик (урон / скорость / масса) рядом с юнитом (debugShowStats)
+    if (debugShowStats) {
+      ctx.save();
+      const sSize = Math.max(8, Math.round(9 * sc));
+      ctx.font = `700 ${sSize}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 2;
+      const curSpd = Math.round(Math.hypot(e.vx || 0, e.vy || 0) / CELL * 10) / 10;
+      const massTxt = e.mass === Infinity ? '∞' : (e.mass || 1);
+      const infoStr = `⚔${spec.dmg || 0} 👟${curSpd} ⚖${massTxt}`;
+      ctx.strokeText(infoStr, iconX, drawY + r * 0.65 + 2);
+      ctx.fillStyle = '#ffeaa7';
+      ctx.fillText(infoStr, iconX, drawY + r * 0.65 + 2);
+      ctx.restore();
+    }
   });
 
   // 5. Снаряды
@@ -927,7 +1137,10 @@ function renderArena(dt) {
     }
   });
 
-  // 6. Обновляем DOM-счёт и таймер только при изменении
+  // 6. Всплывающие стаки урона поверх арены
+  drawDamagePopups();
+
+  // 7. Обновляем DOM-счёт и таймер только при изменении
   const { blueExact } = calcExactScore();
   const bluePct = Math.round(blueExact);
   if (bluePct !== lastRenderedBluePct) {
@@ -953,6 +1166,7 @@ function renderArena(dt) {
 function showGameOver(bluePct, redPct) {
   gameRunning = false;
   closeEmoteMenu();
+  closeAdminPanel();
   if (typeof resetEndScreenUI === 'function') resetEndScreenUI();
   showScreen('endScreen');
   const title = document.getElementById('winnerTitle');
