@@ -139,8 +139,8 @@ const CARDS = {
   minions: {
     id: 'minions', name: 'Армия миньонов', cost: 3, icon: '👾', type: 'unit_swarm',
     footprint: 3, mass: 1, canHitAir: false,
-    desc: '15 наземных миньонов, разбегаются в стороны и атакуют землю',
-    hp: BASE_MINION_HP, dmg: Math.round(BASE_MINION_HP * 0.225),
+    desc: '15 наземных миньонов (3 ряда по 5), атакуют только землю',
+    hp: 450, dmg: 99,
     speed: 4.5 * CELL, range: 1.3 * CELL, atkSpeed: 2.0,
     radius: 0.72 * CELL, flying: false
   },
@@ -161,7 +161,7 @@ const CARDS = {
     id: 'cupid', name: 'Купидон', cost: 3, icon: '💘', type: 'unit',
     footprint: 3, mass: 2, canHitAir: true,
     desc: 'Наземный стрелок: 500 урона (750 по воздуху), скорость 0.95/с',
-    hp: Math.round(BASE_CART_HP * 1.1),
+    hp: 2850,
     dmg: 500,
     airMult: 1.5, speed: 5 * CELL, range: 8 * CELL, atkSpeed: 0.95,
     firstShotDelay: 1.0, radius: 0.7 * CELL, flying: false
