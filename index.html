@@ -223,6 +223,7 @@
       padding: 6px 8px;
       justify-content: space-between;
       gap: 4px;
+      position: relative;
     }
 
     .top-hud {
@@ -232,6 +233,7 @@
       flex-direction: column;
       gap: 4px;
       flex-shrink: 0;
+      position: relative;
     }
 
     .hud-row {
@@ -255,6 +257,7 @@
       padding: 2px 10px;
       border-radius: 8px;
       font-size: 14px;
+      cursor: pointer;
     }
 
     .timer-badge.overtime {
@@ -267,9 +270,76 @@
       border: 1px solid #384366;
       color: #fff;
       border-radius: 7px;
-      padding: 2px 8px;
+      padding: 2px 7px;
       font-size: 13px;
       cursor: pointer;
+    }
+
+    /* ================= АДМИН-ПАНЕЛЬ ОТЛАДКИ ================= */
+    .admin-panel {
+      display: none;
+      position: absolute;
+      top: 44px;
+      right: 0;
+      width: 245px;
+      background: rgba(20, 25, 40, 0.94);
+      border: 1px solid #ffa502;
+      border-radius: 12px;
+      padding: 10px;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 40;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      font-size: 12px;
+    }
+
+    .admin-panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 800;
+      color: #ffa502;
+      border-bottom: 1px solid #2f3859;
+      padding-bottom: 5px;
+    }
+
+    .admin-panel label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      color: #f1f2f6;
+      font-weight: 600;
+    }
+
+    .admin-panel input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      accent-color: #2ed573;
+      cursor: pointer;
+    }
+
+    .admin-actions-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: 2px;
+    }
+
+    .admin-btn {
+      background: #272f4b;
+      border: 1px solid #3c466b;
+      color: #fff;
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .admin-btn:active {
+      background: #3742fa;
     }
 
     .score-bar {
@@ -544,13 +614,39 @@
     <div class="top-hud">
       <div class="hud-row">
         <span id="bluePctText" style="color:#70a1ff;">Синие: 50%</span>
-        <span id="timerText" class="timer-badge">3:00</span>
+        <span id="timerText" class="timer-badge" title="Тройной клик — отладка">3:00</span>
         <span id="redPctText" style="color:#ff6b81;">Красные: 50%</span>
         <div class="hud-actions">
+          <button id="adminToggleBtn" class="fs-btn" title="Админ-панель отладки (~)" onclick="toggleAdminPanel(event)">🛠️</button>
           <button class="fs-btn" title="Во весь экран" onclick="toggleFullscreen()">⛶</button>
           <button id="botExitBtn" class="fs-btn" style="display:none; border-color:#ff4757; color:#ff6b81;" title="Выйти из тренировки" onclick="leaveMatchToMenu()">✕</button>
         </div>
       </div>
+
+      <!-- Всплывающая Админ-панель -->
+      <div id="adminPanel" class="admin-panel" onclick="event.stopPropagation()">
+        <div class="admin-panel-header">
+          <span>🛠️ Панель отладки</span>
+          <button style="background:none; border:none; color:#ff6b81; font-weight:800; cursor:pointer;" onclick="closeAdminPanel()">✕</button>
+        </div>
+        <label>
+          <input id="chkDebugHp" type="checkbox" onchange="debugShowHp = this.checked">
+          Цифры HP и щита
+        </label>
+        <label>
+          <input id="chkDebugStats" type="checkbox" onchange="debugShowStats = this.checked">
+          Хитбоксы и статы
+        </label>
+        <label>
+          <input id="chkDebugElixir" type="checkbox" onchange="debugInfElixir = this.checked; if(this.checked) elixir = 10;">
+          Бесконечный эликсир
+        </label>
+        <div class="admin-actions-row">
+          <button class="admin-btn" onclick="adminClearEntities()">🧹 Очистить всех юнитов</button>
+          <button class="admin-btn" onclick="adminResetMap()">🎨 Сбросить карту 50/50</button>
+        </div>
+      </div>
+
       <div class="score-bar">
         <div id="scoreFill" class="score-fill"></div>
       </div>
