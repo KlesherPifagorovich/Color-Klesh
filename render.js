@@ -71,13 +71,12 @@ function syncAdminCheckboxes() {
   const cbElixir = document.getElementById('chkDebugElixir');
   const cbPause = document.getElementById('chkDebugPauseTimer');
   const cbNoBot = document.getElementById('chkDebugDisableBot');
-  if (cbHp) cbHp.checked = debugShowHp;
-  if (cbStats) cbStats.checked = debugShowStats;
-  if (cbElixir) cbElixir.checked = debugInfElixir;
-  if (cbPause) cbPause.checked = debugPauseTimer;
-  if (cbNoBot) cbNoBot.checked = debugDisableBot;
+  if (cbHp) cbHp.checked = Boolean(window.debugShowHp);
+  if (cbStats) cbStats.checked = Boolean(window.debugShowStats);
+  if (cbElixir) cbElixir.checked = Boolean(window.debugInfElixir);
+  if (cbPause) cbPause.checked = Boolean(window.debugPauseTimer);
+  if (cbNoBot) cbNoBot.checked = Boolean(window.debugDisableBot);
 }
-
 
 // Открытие админ-панели по тройному клику по таймеру
 let timerClickCount = 0;
@@ -152,7 +151,9 @@ function startMatch() {
   projectiles = [];
   waves = [];
   effects = [];
-  damagePopups = [];
+  if (typeof damagePopups !== 'undefined') {
+    damagePopups = [];
+  }
 
   lastRenderedBluePct = -1;
   lastRenderedTimerStr = '';
@@ -161,7 +162,7 @@ function startMatch() {
 
   if (isBotMode) initBotAI();
 
-  elixir = debugInfElixir ? 10 : 5;
+  elixir = (typeof debugInfElixir !== 'undefined' && debugInfElixir) ? 10 : 5;
   gameTime = 180;
   isOvertime = false;
   selectedSlot = 0;
@@ -221,7 +222,7 @@ function tryDeploySelectedCard(x, y) {
     sendNet({ type: 'PLAY_CARD', cardId, x, y });
   }
 
-  if (!debugInfElixir) {
+  if (typeof debugInfElixir === 'undefined' || !debugInfElixir) {
     elixir -= card.cost;
   } else {
     elixir = 10;
@@ -409,8 +410,7 @@ function applyClientState(st) {
     };
   });
 
-  // Синхронизация всплывающих стаков урона от хоста к клиенту с отзеркаливанием координат
-  if (Array.isArray(st.damagePopups)) {
+  if (Array.isArray(st.damagePopups) && typeof damagePopups !== 'undefined') {
     damagePopups = st.damagePopups.map((dp) => ({
       ...dp,
       x: W - dp.x,
@@ -455,7 +455,9 @@ function updateClientInterpolation(dt) {
     p.y += (p.targetY - p.y) * blend;
   }
 
-  updateDamagePopups(dt);
+  if (typeof updateDamagePopups === 'function') {
+    updateDamagePopups(dt);
+  }
 
   if (gameTime > 0) {
     gameTime = Math.max(0, gameTime - dt);
@@ -473,8 +475,9 @@ function gameLoop(now) {
     return;
   }
 
+  const infElixir = typeof debugInfElixir !== 'undefined' && debugInfElixir;
   const regenRate = isOvertime ? 1.5 : 0.75;
-  if (debugInfElixir) {
+  if (infElixir) {
     elixir = 10;
   } else if (elixir < 10) {
     elixir = Math.min(10, elixir + rawDt * regenRate);
@@ -483,7 +486,7 @@ function gameLoop(now) {
   fillEl.style.width = elixir * 10 + '%';
   fillEl.classList.toggle('x2', isOvertime);
   document.getElementById('elixirText').innerText =
-    `Эликсир: ${Math.floor(elixir)} / 10` + (debugInfElixir ? ' (∞)' : (isOvertime ? ' (x2!)' : ''));
+    `Эликсир: ${Math.floor(elixir)} / 10` + (infElixir ? ' (∞)' : (isOvertime ? ' (x2!)' : ''));
 
   const cardsDom = document.querySelectorAll('.hand-card');
   hand.forEach((cid, i) => {
@@ -498,7 +501,14 @@ function gameLoop(now) {
         netTimer = 0;
         sendNet({
           type: 'STATE',
-          state: { g: encodeGrid(grid), entities, projectiles, damagePopups, gameTime, isOvertime }
+          state: {
+            g: encodeGrid(grid),
+            entities,
+            projectiles,
+            damagePopups: typeof damagePopups !== 'undefined' ? damagePopups : [],
+            gameTime,
+            isOvertime
+          }
         });
       }
     }
@@ -571,9 +581,21 @@ function drawCartPathPreview(spawnX, spawnY, valid) {
 function drawSawTrajectoryPreview(spawnX, spawnY, valid) {
   const speed = CARDS.saw.speed;
   const r = CARDS.saw.radius;
-  const vel = getSawLaunchVelocity(myTeam, spawnX, speed);
-  let vx = vel.vx;
-  let vy = vel.vy;
+
+  let vx = 0;
+  let vy = myTeam === 1 ? -speed : speed;
+  if (typeof getSawLaunchVelocity === 'function') {
+    const vel = getSawLaunchVelocity(myTeam, spawnX, speed);
+    vx = vel.vx;
+    vy = vel.vy;
+  } else {
+    const normX = clamp((spawnX - W / 2) / (W / 2), -1, 1);
+    const maxAng = Math.PI / 3;
+    const ang = normX * maxAng;
+    const dirY = myTeam === 1 ? -1 : 1;
+    vx = Math.sin(ang) * speed;
+    vy = dirY * Math.cos(ang) * speed;
+  }
 
   const pts = [{ x: spawnX, y: spawnY }];
   let curX = spawnX;
@@ -612,6 +634,28 @@ function drawSawTrajectoryPreview(spawnX, spawnY, valid) {
     }
   }
 
+  ctx.save();
+  ctx.setLineDash([7, 5]);
+  ctx.beginPath();
+  pts.forEach((pt, idx) => {
+    const iso = toIso(pt.x, pt.y);
+    if (idx === 0) ctx.moveTo(iso.x, iso.y);
+    else ctx.lineTo(iso.x, iso.y);
+  });
+  ctx.strokeStyle = valid ? '#ffa502' : 'rgba(255, 71, 87, 0.8)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  const lastPt = pts[pts.length - 1];
+  const lastIso = toIso(lastPt.x, lastPt.y);
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.arc(lastIso.x, lastIso.y, 4.5 * lastIso.scale, 0, Math.PI * 2);
+  ctx.fillStyle = valid ? '#ffa502' : '#ff4757';
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawMortarTrajectoryPreview(spawnX, spawnY, valid) {
   const onEnemyHalf = (myTeam === 1 && spawnY < H / 2) || (myTeam === 2 && spawnY >= H / 2);
   let dirY = myTeam === 1 ? -1 : 1;
@@ -624,7 +668,6 @@ function drawMortarTrajectoryPreview(spawnX, spawnY, valid) {
   const pEnd = toIso(targetX, targetY);
 
   ctx.save();
-  // Пунктирная линия полёта снаряда на 20 клеток вперёд
   ctx.setLineDash([7, 5]);
   ctx.beginPath();
   ctx.moveTo(pStart.x, pStart.y);
@@ -633,7 +676,6 @@ function drawMortarTrajectoryPreview(spawnX, spawnY, valid) {
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Контур зоны волны трещин (6 клеток) в точке падения
   ctx.setLineDash([4, 4]);
   const waveRx = 6 * CELL * pEnd.scale;
   const waveRy = waveRx * 0.78;
@@ -643,7 +685,6 @@ function drawMortarTrajectoryPreview(spawnX, spawnY, valid) {
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // Чёткий прицельный крестик ✕ в точке падения
   ctx.setLineDash([]);
   const crossR = 6.5 * pEnd.scale;
   ctx.beginPath();
@@ -695,28 +736,6 @@ function drawRocketsTrajectoryPreview(spawnX, spawnY, valid) {
   ctx.restore();
 }
 
-  ctx.save();
-  ctx.setLineDash([7, 5]);
-  ctx.beginPath();
-  pts.forEach((pt, idx) => {
-    const iso = toIso(pt.x, pt.y);
-    if (idx === 0) ctx.moveTo(iso.x, iso.y);
-    else ctx.lineTo(iso.x, iso.y);
-  });
-  ctx.strokeStyle = valid ? '#ffa502' : 'rgba(255, 71, 87, 0.8)';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  const lastPt = pts[pts.length - 1];
-  const lastIso = toIso(lastPt.x, lastPt.y);
-  ctx.setLineDash([]);
-  ctx.beginPath();
-  ctx.arc(lastIso.x, lastIso.y, 4.5 * lastIso.scale, 0, Math.PI * 2);
-  ctx.fillStyle = valid ? '#ffa502' : '#ff4757';
-  ctx.fill();
-  ctx.restore();
-}
-
 function drawCircularSaw(p) {
   const iso = toIso(p.x, p.y);
   const r = p.radius * iso.scale;
@@ -755,8 +774,7 @@ function drawCircularSaw(p) {
   ctx.stroke();
   ctx.restore();
 
-  // Хитбокс и характеристики Пилы (если включено в админ-панели)
-  if (debugShowStats) {
+  if (typeof debugShowStats !== 'undefined' && debugShowStats) {
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(iso.x, iso.y, r, r * 0.78, 0, 0, Math.PI * 2);
@@ -775,7 +793,7 @@ function drawCircularSaw(p) {
     ctx.fillStyle = '#ffa502';
     ctx.fillRect(iso.x - barW / 2, barY, barW * clamp(p.hp / p.maxHp, 0, 1), 4);
 
-    if (debugShowHp) {
+    if (typeof debugShowHp !== 'undefined' && debugShowHp) {
       ctx.save();
       ctx.font = `700 ${Math.max(9, Math.round(10 * iso.scale))}px sans-serif`;
       ctx.textAlign = 'center';
@@ -791,11 +809,9 @@ function drawCircularSaw(p) {
   }
 }
 
-// Отрисовка всплывающих стаков урона по щиту и HP
 function drawDamagePopups() {
-  if (!damagePopups || damagePopups.length === 0) return;
+  if (typeof damagePopups === 'undefined' || !damagePopups || damagePopups.length === 0) return;
 
-  // Группируем по targetId, чтобы щит отображался чуть выше HP и не перекрывал его
   const byTarget = new Map();
   for (const dp of damagePopups) {
     const key = dp.targetId || `${dp.x}_${dp.y}`;
@@ -901,7 +917,7 @@ function renderArena(dt) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-    // 2. Предпросмотр площадки, дорожки Тележки и траекторий Пилы / Мономёта / Ракет
+  // 2. Предпросмотр площадки, дорожки Тележки и траекторий Пилы / Мономёта / Ракет
   if (pointerActive && selectedSlot >= 0 && hand[selectedSlot]) {
     const card = CARDS[hand[selectedSlot]];
     const valid = canPlaceCard(myTeam, card.id, pointerX, pointerY) && elixir >= card.cost;
@@ -983,8 +999,7 @@ function renderArena(dt) {
     const sc = iso.scale;
     const r = e.radius * sc;
 
-    // Отладка: контур хитбокса и радиуса атаки (debugShowStats)
-    if (debugShowStats) {
+    if (typeof debugShowStats !== 'undefined' && debugShowStats) {
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(iso.x, iso.y, r, r * 0.78, 0, 0, Math.PI * 2);
@@ -1119,8 +1134,7 @@ function renderArena(dt) {
       ctx.fillRect(iconX - barW / 2, barY - 4, barW * clamp(e.shield / e.maxShield, 0, 1), 3);
     }
 
-    // Точные цифры HP / MaxHP и +Щит над полоской здоровья (debugShowHp)
-    if (debugShowHp) {
+    if (typeof debugShowHp !== 'undefined' && debugShowHp) {
       ctx.save();
       const fSize = Math.max(9, Math.round(10 * sc));
       ctx.font = `800 ${fSize}px sans-serif`;
@@ -1144,8 +1158,7 @@ function renderArena(dt) {
       ctx.restore();
     }
 
-    // Подпись характеристик (урон / скорость / масса) рядом с юнитом (debugShowStats)
-    if (debugShowStats) {
+    if (typeof debugShowStats !== 'undefined' && debugShowStats) {
       ctx.save();
       const sSize = Math.max(8, Math.round(9 * sc));
       ctx.font = `700 ${sSize}px sans-serif`;
