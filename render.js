@@ -446,7 +446,7 @@ function updateClientInterpolation(dt) {
     e.y += (e.targetY - e.y) * blend;
 
     if (spec && spec.type === 'building_cart' && e.targetAngle !== undefined) {
-      e.targetAngle += (spec.rotSpeed || Math.PI) * dt;
+      e.targetAngle += (spec.rotSpeed || ((Math.PI * 2) / 2.5)) * dt;
     }
 
     if (e.targetAngle !== undefined) {
@@ -554,9 +554,10 @@ function drawIsoRect(c0, r0, c1, r1, fill, stroke, lineWidth = 1) {
 }
 
 function drawCartPathPreview(spawnX, spawnY, valid) {
-  const dirY = myTeam === 1 ? -1 : 1;
+  // В экранных координатах оба игрока видят свою базу снизу, поэтому «вперёд» всегда вверх (previewDirY = -1)
+  const previewDirY = -1;
   const travelDist = H * 0.50;
-  const endY = clamp(spawnY + dirY * travelDist, 1.45 * CELL, H - 1.45 * CELL);
+  const endY = clamp(spawnY + previewDirY * travelDist, 1.45 * CELL, H - 1.45 * CELL);
   const halfW = 1.45 * CELL;
 
   const pStartL = toIso(spawnX - halfW, spawnY);
@@ -1082,7 +1083,45 @@ function renderArena(dt) {
       ctx.strokeStyle = '#ffa502';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-    } else if (spec.id !== 'pyro') {
+    } else if (spec.id === 'pyro') {
+      // Яркий командный индикатор для Пиромеханики (цветной ореол, кольцо на земле и хвостовая искра)
+      const pulse = 1 + 0.08 * Math.sin(performance.now() / 160);
+      ctx.save();
+
+      // 1. Цветное кольцо-маркер на земле под драконом
+      ctx.beginPath();
+      ctx.ellipse(iso.x, iso.y + 18 * sc, r * 1.38 * pulse, r * 0.72 * pulse, 0, 0, Math.PI * 2);
+      ctx.fillStyle = isBlue ? 'rgba(55, 66, 250, 0.28)' : 'rgba(255, 71, 87, 0.28)';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = isBlue ? '#70a1ff' : '#ff6b81';
+      ctx.stroke();
+
+      // 2. Светящаяся командная аура вокруг самого дракона
+      const auraGrad = ctx.createRadialGradient(iconX, iconY, r * 0.2, iconX, iconY, r * 1.55);
+      if (isBlue) {
+        auraGrad.addColorStop(0, 'rgba(83, 82, 237, 0.55)');
+        auraGrad.addColorStop(0.65, 'rgba(55, 66, 250, 0.25)');
+        auraGrad.addColorStop(1, 'rgba(55, 66, 250, 0)');
+      } else {
+        auraGrad.addColorStop(0, 'rgba(255, 71, 87, 0.58)');
+        auraGrad.addColorStop(0.65, 'rgba(255, 56, 56, 0.28)');
+        auraGrad.addColorStop(1, 'rgba(255, 71, 87, 0)');
+      }
+      ctx.beginPath();
+      ctx.arc(iconX, iconY, r * 1.55, 0, Math.PI * 2);
+      ctx.fillStyle = auraGrad;
+      ctx.fill();
+
+      // 3. Цветной ободок команды вокруг дракона
+      ctx.beginPath();
+      ctx.arc(iconX, iconY, r * 1.18, 0, Math.PI * 2);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = isBlue ? '#5352ed' : '#ff4757';
+      ctx.stroke();
+
+      ctx.restore();
+    } else {
       const cylH = (e.isBuilding ? 8 : 5) * sc;
       ctx.beginPath();
       ctx.arc(iso.x, drawY, r, 0, Math.PI * 2);
