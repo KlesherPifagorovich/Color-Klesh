@@ -612,6 +612,89 @@ function drawSawTrajectoryPreview(spawnX, spawnY, valid) {
     }
   }
 
+function drawMortarTrajectoryPreview(spawnX, spawnY, valid) {
+  const onEnemyHalf = (myTeam === 1 && spawnY < H / 2) || (myTeam === 2 && spawnY >= H / 2);
+  let dirY = myTeam === 1 ? -1 : 1;
+  if (onEnemyHalf) dirY = -dirY;
+
+  const targetX = spawnX;
+  const targetY = clamp(spawnY + dirY * CARDS.monomet.rangeCells * CELL, CELL, H - CELL);
+
+  const pStart = toIso(spawnX, spawnY);
+  const pEnd = toIso(targetX, targetY);
+
+  ctx.save();
+  // Пунктирная линия полёта снаряда на 20 клеток вперёд
+  ctx.setLineDash([7, 5]);
+  ctx.beginPath();
+  ctx.moveTo(pStart.x, pStart.y);
+  ctx.lineTo(pEnd.x, pEnd.y);
+  ctx.strokeStyle = valid ? '#ffa502' : 'rgba(255, 71, 87, 0.85)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Контур зоны волны трещин (6 клеток) в точке падения
+  ctx.setLineDash([4, 4]);
+  const waveRx = 6 * CELL * pEnd.scale;
+  const waveRy = waveRx * 0.78;
+  ctx.beginPath();
+  ctx.ellipse(pEnd.x, pEnd.y, waveRx, waveRy, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = valid ? 'rgba(255, 165, 2, 0.45)' : 'rgba(255, 71, 87, 0.35)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Чёткий прицельный крестик ✕ в точке падения
+  ctx.setLineDash([]);
+  const crossR = 6.5 * pEnd.scale;
+  ctx.beginPath();
+  ctx.moveTo(pEnd.x - crossR, pEnd.y - crossR);
+  ctx.lineTo(pEnd.x + crossR, pEnd.y + crossR);
+  ctx.moveTo(pEnd.x + crossR, pEnd.y - crossR);
+  ctx.lineTo(pEnd.x - crossR, pEnd.y + crossR);
+  ctx.strokeStyle = valid ? '#ffa502' : '#ff4757';
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRocketsTrajectoryPreview(spawnX, spawnY, valid) {
+  const { c0, r0, r1 } = getFootprintBounds(spawnX, spawnY, 5);
+  const onEnemyHalf = (myTeam === 1 && spawnY < H / 2) || (myTeam === 2 && spawnY >= H / 2);
+  let dirY = myTeam === 1 ? -1 : 1;
+  if (onEnemyHalf) dirY = -dirY;
+
+  const leftX = (c0 - 0.5) * CELL;
+  const centerX = (c0 + 2.5) * CELL;
+  const rightX = (c0 + 5.5) * CELL;
+
+  const yFront = dirY === -1 ? ((r0 + 0.5) * CELL) : ((r1 + 0.5) * CELL);
+  const yBack = dirY === -1 ? ((r1 + 0.5) * CELL) : ((r0 + 0.5) * CELL);
+  const endY = dirY === -1 ? 4 : (H - 4);
+
+  const rocketsData = [
+    { x: centerX, y: yFront },
+    { x: leftX, y: yBack },
+    { x: rightX, y: yBack }
+  ];
+
+  ctx.save();
+  ctx.setLineDash([7, 5]);
+  ctx.strokeStyle = valid ? '#ffa502' : 'rgba(255, 71, 87, 0.85)';
+  ctx.lineWidth = 2.2;
+
+  rocketsData.forEach((rd) => {
+    if (rd.x < 0 || rd.x > W || rd.y < 0 || rd.y > H) return;
+    const pStart = toIso(rd.x, rd.y);
+    const pEnd = toIso(rd.x, endY);
+    ctx.beginPath();
+    ctx.moveTo(pStart.x, pStart.y);
+    ctx.lineTo(pEnd.x, pEnd.y);
+    ctx.stroke();
+  });
+
+  ctx.restore();
+}
+
   ctx.save();
   ctx.setLineDash([7, 5]);
   ctx.beginPath();
@@ -818,7 +901,7 @@ function renderArena(dt) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // 2. Предпросмотр площадки, дорожки Тележки и траектории Пилы
+    // 2. Предпросмотр площадки, дорожки Тележки и траекторий Пилы / Мономёта / Ракет
   if (pointerActive && selectedSlot >= 0 && hand[selectedSlot]) {
     const card = CARDS[hand[selectedSlot]];
     const valid = canPlaceCard(myTeam, card.id, pointerX, pointerY) && elixir >= card.cost;
@@ -832,6 +915,10 @@ function renderArena(dt) {
         drawCartPathPreview(spawnX, spawnY, valid);
       } else if (card.id === 'saw') {
         drawSawTrajectoryPreview(spawnX, spawnY, valid);
+      } else if (card.id === 'monomet') {
+        drawMortarTrajectoryPreview(spawnX, spawnY, valid);
+      } else if (card.id === 'rockets') {
+        drawRocketsTrajectoryPreview(spawnX, spawnY, valid);
       }
 
       drawIsoRect(
