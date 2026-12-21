@@ -50,9 +50,10 @@ function toggleFullscreen() {
   }
 }
 
-// ================= АДМИН-ПАНЕЛЬ ОТЛАДКИ =================
+// ================= АДМИН-ПАНЕЛЬ ОТЛАДКИ (ТОЛЬКО С БОТОМ) =================
 function toggleAdminPanel(e) {
   if (e) e.stopPropagation();
+  if (!isBotMode) return;
   const panel = document.getElementById('adminPanel');
   if (!panel) return;
   const isOpen = panel.style.display === 'flex';
@@ -71,19 +72,20 @@ function syncAdminCheckboxes() {
   const cbElixir = document.getElementById('chkDebugElixir');
   const cbPause = document.getElementById('chkDebugPauseTimer');
   const cbNoBot = document.getElementById('chkDebugDisableBot');
-  if (cbHp) cbHp.checked = Boolean(window.debugShowHp);
-  if (cbStats) cbStats.checked = Boolean(window.debugShowStats);
-  if (cbElixir) cbElixir.checked = Boolean(window.debugInfElixir);
-  if (cbPause) cbPause.checked = Boolean(window.debugPauseTimer);
-  if (cbNoBot) cbNoBot.checked = Boolean(window.debugDisableBot);
+  if (cbHp) cbHp.checked = Boolean(debugShowHp);
+  if (cbStats) cbStats.checked = Boolean(debugShowStats);
+  if (cbElixir) cbElixir.checked = Boolean(debugInfElixir);
+  if (cbPause) cbPause.checked = Boolean(debugPauseTimer);
+  if (cbNoBot) cbNoBot.checked = Boolean(debugDisableBot);
 }
 
-// Открытие админ-панели по тройному клику по таймеру
+// Открытие админ-панели по тройному клику по таймеру (только с ботом)
 let timerClickCount = 0;
 let timerClickReset = null;
 const timerBadgeEl = document.getElementById('timerText');
 if (timerBadgeEl) {
   timerBadgeEl.addEventListener('click', () => {
+    if (!isBotMode) return;
     timerClickCount++;
     clearTimeout(timerClickReset);
     timerClickReset = setTimeout(() => { timerClickCount = 0; }, 600);
@@ -137,11 +139,16 @@ function initEmotePicker() {
 function startMatch() {
   showScreen('gameScreen');
   initEmotePicker();
-  closeAdminPanel();
+  if (typeof resetDebugOptions === 'function') resetDebugOptions();
 
   const exitBtn = document.getElementById('botExitBtn');
   if (exitBtn) {
     exitBtn.style.display = isBotMode ? 'inline-block' : 'none';
+  }
+
+  const adminBtn = document.getElementById('adminToggleBtn');
+  if (adminBtn) {
+    adminBtn.style.display = isBotMode ? 'flex' : 'none';
   }
 
   grid = Array.from({ length: ROWS }, (_, r) =>
@@ -151,18 +158,19 @@ function startMatch() {
   projectiles = [];
   waves = [];
   effects = [];
-  if (typeof damagePopups !== 'undefined') {
-    damagePopups = [];
-  }
+  damagePopups = [];
+  delayedSpawns = [];
 
   lastRenderedBluePct = -1;
   lastRenderedTimerStr = '';
   lastRenderedOvertime = null;
-  lastHostPacketTime = performance.now();
+  const now = performance.now();
+  lastHostPacketTime = now;
+  lastClientPacketTime = now;
 
   if (isBotMode) initBotAI();
 
-  elixir = (typeof debugInfElixir !== 'undefined' && debugInfElixir) ? 10 : 5;
+  elixir = debugInfElixir ? 10 : 5;
   gameTime = 180;
   isOvertime = false;
   selectedSlot = 0;
@@ -222,7 +230,7 @@ function tryDeploySelectedCard(x, y) {
     sendNet({ type: 'PLAY_CARD', cardId, x, y });
   }
 
-  if (typeof debugInfElixir === 'undefined' || !debugInfElixir) {
+  if (!debugInfElixir) {
     elixir -= card.cost;
   } else {
     elixir = 10;
@@ -235,8 +243,10 @@ function tryDeploySelectedCard(x, y) {
 window.addEventListener('keydown', (e) => {
   if (!gameRunning) return;
   if (e.key === '`' || e.key === '~' || e.key === 'ё' || e.key === 'Ё') {
-    e.preventDefault();
-    toggleAdminPanel();
+    if (isBotMode) {
+      e.preventDefault();
+      toggleAdminPanel();
+    }
     return;
   }
   if (e.key >= '1' && e.key <= '4') {
@@ -410,7 +420,7 @@ function applyClientState(st) {
     };
   });
 
-  if (Array.isArray(st.damagePopups) && typeof damagePopups !== 'undefined') {
+  if (Array.isArray(st.damagePopups)) {
     damagePopups = st.damagePopups.map((dp) => ({
       ...dp,
       x: W - dp.x,
@@ -455,9 +465,7 @@ function updateClientInterpolation(dt) {
     p.y += (p.targetY - p.y) * blend;
   }
 
-  if (typeof updateDamagePopups === 'function') {
-    updateDamagePopups(dt);
-  }
+  updateDamagePopups(dt);
 
   if (gameTime > 0) {
     gameTime = Math.max(0, gameTime - dt);
@@ -470,14 +478,21 @@ function gameLoop(now) {
   const dt = Math.min(0.05, rawDt);
   lastFrame = now;
 
-  if (!isHost && !isBotMode && lastHostPacketTime > 0 && (now - lastHostPacketTime) > 10000) {
+  const timeoutMs = typeof HEARTBEAT_TIMEOUT_MS !== 'undefined' ? HEARTBEAT_TIMEOUT_MS : 12000;
+
+  if (!isHost && !isBotMode && lastHostPacketTime > 0 && (now - lastHostPacketTime) > timeoutMs) {
+    sendNet({ type: 'PLAYER_LEFT' });
     handleOpponentLeft(true);
     return;
   }
 
-  const infElixir = typeof debugInfElixir !== 'undefined' && debugInfElixir;
+  if (isHost && !isBotMode && lastClientPacketTime > 0 && (now - lastClientPacketTime) > timeoutMs) {
+    handleOpponentLeft(false);
+    return;
+  }
+
   const regenRate = isOvertime ? 1.5 : 0.75;
-  if (infElixir) {
+  if (debugInfElixir) {
     elixir = 10;
   } else if (elixir < 10) {
     elixir = Math.min(10, elixir + rawDt * regenRate);
@@ -486,7 +501,7 @@ function gameLoop(now) {
   fillEl.style.width = elixir * 10 + '%';
   fillEl.classList.toggle('x2', isOvertime);
   document.getElementById('elixirText').innerText =
-    `Эликсир: ${Math.floor(elixir)} / 10` + (infElixir ? ' (∞)' : (isOvertime ? ' (x2!)' : ''));
+    `Эликсир: ${Math.floor(elixir)} / 10` + (debugInfElixir ? ' (∞)' : (isOvertime ? ' (x2!)' : ''));
 
   const cardsDom = document.querySelectorAll('.hand-card');
   hand.forEach((cid, i) => {
@@ -501,14 +516,7 @@ function gameLoop(now) {
         netTimer = 0;
         sendNet({
           type: 'STATE',
-          state: {
-            g: encodeGrid(grid),
-            entities,
-            projectiles,
-            damagePopups: typeof damagePopups !== 'undefined' ? damagePopups : [],
-            gameTime,
-            isOvertime
-          }
+          state: { g: encodeGrid(grid), entities, projectiles, damagePopups, gameTime, isOvertime }
         });
       }
     }
@@ -581,21 +589,9 @@ function drawCartPathPreview(spawnX, spawnY, valid) {
 function drawSawTrajectoryPreview(spawnX, spawnY, valid) {
   const speed = CARDS.saw.speed;
   const r = CARDS.saw.radius;
-
-  let vx = 0;
-  let vy = myTeam === 1 ? -speed : speed;
-  if (typeof getSawLaunchVelocity === 'function') {
-    const vel = getSawLaunchVelocity(myTeam, spawnX, speed);
-    vx = vel.vx;
-    vy = vel.vy;
-  } else {
-    const normX = clamp((spawnX - W / 2) / (W / 2), -1, 1);
-    const maxAng = Math.PI / 3;
-    const ang = normX * maxAng;
-    const dirY = myTeam === 1 ? -1 : 1;
-    vx = Math.sin(ang) * speed;
-    vy = dirY * Math.cos(ang) * speed;
-  }
+  const vel = getSawLaunchVelocity(myTeam, spawnX, speed);
+  let vx = vel.vx;
+  let vy = vel.vy;
 
   const pts = [{ x: spawnX, y: spawnY }];
   let curX = spawnX;
@@ -774,7 +770,7 @@ function drawCircularSaw(p) {
   ctx.stroke();
   ctx.restore();
 
-  if (typeof debugShowStats !== 'undefined' && debugShowStats) {
+  if (debugShowStats) {
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(iso.x, iso.y, r, r * 0.78, 0, 0, Math.PI * 2);
@@ -793,7 +789,7 @@ function drawCircularSaw(p) {
     ctx.fillStyle = '#ffa502';
     ctx.fillRect(iso.x - barW / 2, barY, barW * clamp(p.hp / p.maxHp, 0, 1), 4);
 
-    if (typeof debugShowHp !== 'undefined' && debugShowHp) {
+    if (debugShowHp) {
       ctx.save();
       ctx.font = `700 ${Math.max(9, Math.round(10 * iso.scale))}px sans-serif`;
       ctx.textAlign = 'center';
@@ -810,7 +806,7 @@ function drawCircularSaw(p) {
 }
 
 function drawDamagePopups() {
-  if (typeof damagePopups === 'undefined' || !damagePopups || damagePopups.length === 0) return;
+  if (!damagePopups || damagePopups.length === 0) return;
 
   const byTarget = new Map();
   for (const dp of damagePopups) {
@@ -945,9 +941,14 @@ function renderArena(dt) {
       );
 
       if (card.id === 'rockets') {
+        const onEnemyHalf = (myTeam === 1 && spawnY < H / 2) || (myTeam === 2 && spawnY >= H / 2);
+        let dirY = myTeam === 1 ? -1 : 1;
+        if (onEnemyHalf) dirY = -dirY;
+        const backRow = dirY === -1 ? r1 : r0;
+
         const sideFill = valid ? 'rgba(255, 165, 2, 0.48)' : 'rgba(255, 71, 87, 0.28)';
-        if (c0 - 1 >= 0) drawIsoRect(c0 - 1, r1, c0 - 1, r1, sideFill, '#ffa502', 1.5);
-        if (c0 + 5 < COLS) drawIsoRect(c0 + 5, r1, c0 + 5, r1, sideFill, '#ffa502', 1.5);
+        if (c0 - 1 >= 0) drawIsoRect(c0 - 1, backRow, c0 - 1, backRow, sideFill, '#ffa502', 1.5);
+        if (c0 + 5 < COLS) drawIsoRect(c0 + 5, backRow, c0 + 5, backRow, sideFill, '#ffa502', 1.5);
       }
     } else if (card.radiusCells) {
       const iso = toIso(pointerX, pointerY);
@@ -999,7 +1000,7 @@ function renderArena(dt) {
     const sc = iso.scale;
     const r = e.radius * sc;
 
-    if (typeof debugShowStats !== 'undefined' && debugShowStats) {
+    if (debugShowStats) {
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(iso.x, iso.y, r, r * 0.78, 0, 0, Math.PI * 2);
@@ -1134,7 +1135,7 @@ function renderArena(dt) {
       ctx.fillRect(iconX - barW / 2, barY - 4, barW * clamp(e.shield / e.maxShield, 0, 1), 3);
     }
 
-    if (typeof debugShowHp !== 'undefined' && debugShowHp) {
+    if (debugShowHp) {
       ctx.save();
       const fSize = Math.max(9, Math.round(10 * sc));
       ctx.font = `800 ${fSize}px sans-serif`;
@@ -1158,7 +1159,7 @@ function renderArena(dt) {
       ctx.restore();
     }
 
-    if (typeof debugShowStats !== 'undefined' && debugShowStats) {
+    if (debugShowStats) {
       ctx.save();
       const sSize = Math.max(8, Math.round(9 * sc));
       ctx.font = `700 ${sSize}px sans-serif`;
@@ -1271,7 +1272,7 @@ function renderArena(dt) {
 function showGameOver(bluePct, redPct) {
   gameRunning = false;
   closeEmoteMenu();
-  closeAdminPanel();
+  if (typeof resetDebugOptions === 'function') resetDebugOptions();
   if (typeof resetEndScreenUI === 'function') resetEndScreenUI();
   showScreen('endScreen');
   const title = document.getElementById('winnerTitle');
